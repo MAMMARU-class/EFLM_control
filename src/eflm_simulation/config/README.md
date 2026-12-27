@@ -15,7 +15,7 @@ Kt 0.135 Nm/A。ANALYTICAL GRAPH OF MOTOR OPERATION (24 VDC) の
 Current は約3 Nmで約3.5 A、9 Nmで約13 A。電流・熱応答は未実装。
 連続定格での試験には limits_nm を各3に設定する。ピーク持続時間は未確認。
 
-同図の Speed 曲線を目視で読み、出力軸の rpm と Nm の対応を YAML に近似。
-無負荷約285 rpm以上は駆動力ゼロ。低速は9 Nmまで、逆転方向は対称とする。
+同図の Speed は約9 Nmで約160 rpm、無負荷で約285 rpm。model_information/simulate.py に合わせ、
+出力軸速度の絶対値が155 rpm以下では駆動上限9 Nm、155〜285 rpmでは直線的に9 Nmから0 Nmへ低下し、285 rpm以上では0 Nmとする。正転・逆転で対称。
 制動・回生の曲線は未確認のため逆向きの指令は速度によらず最大9 Nm。
 gear は1で、指令・発生トルクとも減速後。MJCFの絶対上限も±9 Nm。

@@ -110,6 +110,11 @@ class PlaybackDashboard:
 
 
 def latest_checkpoint():
+    local = ROOT / "checkpoint"
+    checkpoints = [path for path in local.glob("ppo_*.zip")
+                   if path.stem[4:].isdigit()]
+    if checkpoints:
+        return max(checkpoints, key=lambda path: int(path.stem[4:]))
     runs = ROOT / "runs_cpg"
     if not runs.exists():
         raise FileNotFoundError(f"No training folder found: {runs}")

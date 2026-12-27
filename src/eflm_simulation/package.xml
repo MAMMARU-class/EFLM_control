@@ -20,6 +20,7 @@
   <exec_depend>eflm_description</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <depend>freeglut3-dev</depend>
+  <build_depend>eigen</build_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

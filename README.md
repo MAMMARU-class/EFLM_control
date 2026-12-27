@@ -34,7 +34,7 @@ ros2 topic pub -r 500 /motor_commands std_msgs/msg/Float64MultiArray '{data: [0.
 停止後50 ms（シミュレーション時間）で指令を解除する。
 /motor_states の effort は発生トルク、/joint_states はアクチュエータ・受動力・
 外部入力・拘束力の一般化力の和。ばね直動軸は m、m/s、N。
-/imu/data と /ground_truth/odom は base_link 原点を使用する。
+/imu/data は左右の股関節の中点から胴体上方65.695 mmの imu_link で計測する。X前方、Y左方、Z上方。/ground_truth/odom は base_link 原点を使用する。
 
 単体試験は `ctest --test-dir build/eflm_simulation`。
 通信試験は両端末で起動前に同じ専用 ROS_DOMAIN_ID を設定し、

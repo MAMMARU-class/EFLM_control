@@ -180,7 +180,7 @@ int main(int argc, char **argv) {
   };
   auto gyro = sensor("gyro"), acc = sensor("accelerometer"),
        vel = sensor("velocimeter");
-  int site = id(mjOBJ_SITE, "imu");
+  int site = id(mjOBJ_SITE, "base_origin");
   Viewer viewer;
   std::thread render;
   if (param("enable_viewer", false)) {
@@ -261,7 +261,7 @@ int main(int argc, char **argv) {
       if (sense && due(imu)) {
         Imu x;
         x.header.stamp = c.clock;
-        x.header.frame_id = o.child_frame_id;
+        x.header.frame_id = "imu_link";
         x.orientation = p.orientation;
         xyz(x.angular_velocity, gyro);
         xyz(x.linear_acceleration, acc);

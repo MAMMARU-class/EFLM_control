@@ -255,7 +255,8 @@
           </body>
         </body>
       </body>
-      <site name="imu" quat="0.5 -0.5 -0.5 -0.5" />
+      <site name="base_origin" quat="0.5 -0.5 -0.5 -0.5" />
+      <site name="imu" pos="0 0.065695 0" quat="0.5 -0.5 -0.5 -0.5" />
     </body>
   </worldbody>
   <equality>
@@ -274,6 +275,6 @@
   <sensor>
     <gyro name="gyro" site="imu" />
     <accelerometer name="accelerometer" site="imu" />
-    <velocimeter name="velocimeter" site="imu" />
+    <velocimeter name="velocimeter" site="base_origin" />
   </sensor>
 </mujoco>
