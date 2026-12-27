@@ -1,0 +1,282 @@
+#include "eflm_simulation/mujoco_interface.hpp"
+#include "eflm_simulation/motor_model.hpp"
+#include <GL/freeglut.h>
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <filesystem>
+#include <nav_msgs/msg/odometry.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
+#include <std_msgs/msg/float64_multi_array.hpp>
+#include <tf2_ros/transform_broadcaster.h>
+#include <thread>
+using namespace std::chrono;
+using Joint = sensor_msgs::msg::JointState;
+using Command = std_msgs::msg::Float64MultiArray;
+using Imu = sensor_msgs::msg::Imu;
+using Odom = nav_msgs::msg::Odometry;
+using Clock = rosgraph_msgs::msg::Clock;
+using Names = std::vector<std::string>;
+using Values = std::vector<double>;
+
+void Viewer::draw(const mjModel *m, int hz) {
+  int argc = 1;
+  char name[] = "EFLM";
+  char *argv[] = {name, nullptr};
+  glutInit(&argc, argv);
+  glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+  glutInitWindowSize(960, 720);
+  glutCreateWindow(name);
+  glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_CONTINUE_EXECUTION);
+  glutDisplayFunc([]() {});
+  auto d = mj_makeData(m);
+  mjvCamera cam;
+  mjv_defaultCamera(&cam);
+  cam.distance = 1.2;
+  cam.azimuth = 90;
+  cam.elevation = -10;
+  mjvOption opt;
+  mjv_defaultOption(&opt);
+  mjvScene sc;
+  mjv_defaultScene(&sc);
+  mjv_makeScene(m, &sc, 2000);
+  mjrContext ctx;
+  mjr_defaultContext(&ctx);
+  mjr_makeContext(m, &ctx, mjFONTSCALE_100);
+  while (running) {
+    auto start = steady_clock::now();
+    glutMainLoopEvent();
+    if (!glutGetWindow())
+      break;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      std::copy(positions.begin(), positions.end(), d->qpos);
+    }
+    mj_forward(m, d);
+    mju_copy3(cam.lookat, d->xpos + 3 * mj_name2id(m, mjOBJ_BODY, "body"));
+    mjv_updateScene(m, d, &opt, nullptr, &cam, mjCAT_ALL, &sc);
+    mjr_render({0, 0, glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT)},
+               &sc, &ctx);
+    glutSwapBuffers();
+    std::this_thread::sleep_until(start + nanoseconds(1000000000 / hz));
+  }
+  if (glutGetWindow())
+    mjr_freeContext(&ctx);
+  glutExit();
+  mjv_freeScene(&sc);
+  mj_deleteData(d);
+}
+template <class T> void xyz(T &v, const double *x) {
+  v.x = x[0];
+  v.y = x[1];
+  v.z = x[2];
+}
+
+int main(int argc, char **argv) {
+  rclcpp::init(argc, argv);
+  auto n = std::make_shared<rclcpp::Node>("mujoco_interface");
+  auto param = [&](auto key, auto value) {
+    return n->declare_parameter(key, value);
+  };
+  auto config = [&](const char *key) { return param(key, Values{}); };
+  auto path =
+      std::filesystem::path(
+          ament_index_cpp::get_package_share_directory("eflm_description")) /
+      param("mjcf", std::string("mjcf/scene.xml"));
+  char error[2048] = {};
+  auto m = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  if (!m)
+    throw std::runtime_error(error);
+  auto id = [&](mjtObj type, const std::string &name) {
+    int i = mj_name2id(m, type, name.c_str());
+    if (i < 0)
+      throw std::runtime_error(name);
+    return i;
+  };
+  int hz = param("physics_frequency", 2000);
+  auto rate = [&](std::string key) {
+    int f = param(key + "_frequency", 100);
+    if (f < 1 || f > hz)
+      throw std::invalid_argument(key);
+    return f;
+  };
+  int cmd = rate("motor_command"), motor = rate("motor_state"),
+      imu = rate("imu"), joint = rate("joint_state"), odom = rate("odometry"),
+      tf = rate("tf"), fps = rate("viewer");
+  double factor = param("realtime_factor", 1.), timeout = param("timeout", .05);
+  if (!(factor > 0 && timeout > 0))
+    throw std::invalid_argument("timing");
+  m->opt.timestep = 1. / hz;
+  m->opt.gravity[2] = param("gravity_z", -9.81);
+  MotorModel model{config("rpm"), config("torque_nm"), param("peak_nm", 9.)};
+  model.validate();
+  bool speed = param("speed_limit", true), sense = param("enable_imu", true);
+  double inertia = param("rotor_kg_m2", 0.) * std::pow(param("ratio", 6.), 2);
+  double friction = param("friction_nm", 0.), damping = param("damping", .03);
+  auto caps = config("limits_nm");
+  Joint motors, all;
+  motors.name = param("motor_names", Names{});
+  auto acts = param("actuators", Names{}), names = param("joints", Names{});
+  std::array<int, 4> a, j;
+  if (motors.name.size() != 4 || acts.size() != 4 || names.size() != 4 ||
+      caps.size() != 4)
+    throw std::invalid_argument("four motors required");
+  for (int i = 0; i < 4; i++) {
+    a[i] = id(mjOBJ_ACTUATOR, acts[i]);
+    j[i] = id(mjOBJ_JOINT, names[i]);
+    if (m->actuator_trnid[2 * a[i]] != j[i] ||
+        m->actuator_gear[6 * a[i]] != 1 || !(caps[i] >= 0))
+      throw std::invalid_argument(names[i]);
+    int k = m->jnt_dofadr[j[i]];
+    m->dof_armature[k] = inertia;
+    m->dof_frictionloss[k] = friction;
+    m->dof_damping[k] = damping;
+  }
+  std::vector<int> links, springs;
+  for (int i = 0; i < m->njnt; i++)
+    if (m->jnt_bodyid[i] != id(mjOBJ_BODY, "body")) {
+      links.push_back(i);
+      all.name.emplace_back(mj_id2name(m, mjOBJ_JOINT, i));
+    }
+  for (auto side : {"left", "right"})
+    springs.push_back(id(mjOBJ_JOINT, std::string(side) + "_spring_extension"));
+  auto d = mj_makeData(m);
+  mj_setConst(m, d);
+  mj_resetDataKeyframe(
+      m, d, id(mjOBJ_KEY, param("keyframe", std::string("initial"))));
+  auto offset = config("base_offset");
+  int idx = 0;
+  for (auto key : {"forward", "vertical", "pitch"})
+    d->qpos[m->jnt_qposadr[id(mjOBJ_JOINT, key)]] += offset.at(idx++);
+  const int pitch = id(mjOBJ_JOINT, "pitch");
+  const int pitch_q = m->jnt_qposadr[pitch];
+  const int pitch_v = m->jnt_dofadr[pitch];
+  const double kp = param("pitch_kp", 1500.0);
+  const double ki = param("pitch_ki", 3000.0);
+  const double kd = param("pitch_kd", 6.0);
+  double pitch_integral = 0.0;
+  mj_forward(m, d);
+  auto mp = n->create_publisher<Joint>("motor_states", 10),
+       jp = n->create_publisher<Joint>("joint_states", 10);
+  auto ip = n->create_publisher<Imu>("imu/data", 10);
+  auto op = n->create_publisher<Odom>("ground_truth/odom", 10);
+  auto cp = n->create_publisher<Clock>("clock", 10);
+  tf2_ros::TransformBroadcaster broadcaster(n);
+  Values held(4);
+  double last = -INFINITY;
+  auto sub = n->create_subscription<Command>(
+      "motor_commands", 1, [&](Command::ConstSharedPtr msg) {
+        if (msg->data.size() == 4 &&
+            std::all_of(msg->data.begin(), msg->data.end(),
+                        [](double x) { return std::isfinite(x); })) {
+          held = msg->data;
+          last = d->time;
+        } else
+          last = -INFINITY;
+      });
+  auto sensor = [&](auto name) {
+    return d->sensordata + m->sensor_adr[id(mjOBJ_SENSOR, name)];
+  };
+  auto gyro = sensor("gyro"), acc = sensor("accelerometer"),
+       vel = sensor("velocimeter");
+  int site = id(mjOBJ_SITE, "imu");
+  Viewer viewer;
+  std::thread render;
+  if (param("enable_viewer", false)) {
+    viewer.snapshot(m, d);
+    render = std::thread(&Viewer::draw, &viewer, m, fps);
+  }
+  auto start = steady_clock::now();
+  for (int64_t step = 0; rclcpp::ok(); ++step) {
+    auto due = [&](int f) { return (step * f) % hz < f; };
+    if (due(cmd))
+      rclcpp::spin_some(n);
+    for (int i = 0; i < 4; i++)
+      d->ctrl[a[i]] = model.limit(d->time - last < timeout ? held[i] : 0,
+                                  d->qvel[m->jnt_dofadr[j[i]]], caps[i], speed);
+    for (int i : springs) {
+      int q = m->jnt_qposadr[i];
+      double ds = d->qpos[q] - m->qpos_spring[q],
+             u = std::clamp(ds / .00005, 0., 1.);
+      d->qfrc_applied[m->jnt_dofadr[i]] =
+          -5e4 * (pow(std::max(ds - .012, 0.), 1.2) -
+                  pow(std::max(-ds, 0.), 1.2)) -
+          3.4 * u * u * (3 - 2 * u);
+    }
+    // External support moment about world Y. Zero pitch aligns the IMU with world.
+    const double pitch_error = -d->qpos[pitch_q];
+    pitch_integral += pitch_error * m->opt.timestep;
+    d->qfrc_applied[pitch_v] =
+        kp * pitch_error + ki * pitch_integral - kd * d->qvel[pitch_v];
+    // Sample before integration so derived quantities and qpos share one
+    // timestamp.
+    if (due(motor) || due(joint) || due(imu) || due(odom) || due(tf)) {
+      mj_forward(m, d);
+      Clock c;
+      c.clock = rclcpp::Time((int64_t)llround(d->time * 1e9));
+      cp->publish(c);
+      auto publish = [&](Joint &out, const auto &ids, auto pub, bool driven) {
+        out.header.stamp = c.clock;
+        out.position.clear();
+        out.velocity.clear();
+        out.effort.clear();
+        for (int i : ids) {
+          int k = m->jnt_dofadr[i];
+          out.position.push_back(d->qpos[m->jnt_qposadr[i]]);
+          out.velocity.push_back(d->qvel[k]);
+          out.effort.push_back(
+              driven ? d->actuator_force[a[out.effort.size()]]
+                     : d->qfrc_actuator[k] + d->qfrc_passive[k] +
+                           d->qfrc_applied[k] + d->qfrc_constraint[k]);
+        }
+        pub->publish(out);
+      };
+      if (due(motor))
+        publish(motors, j, mp, true);
+      if (due(joint))
+        publish(all, links, jp, false);
+      Odom o;
+      o.header.stamp = c.clock;
+      o.header.frame_id = "world";
+      o.child_frame_id = "base_link";
+      auto &p = o.pose.pose;
+      xyz(p.position, d->site_xpos + 3 * site);
+      double q[4];
+      mju_mat2Quat(q, d->site_xmat + 9 * site);
+      p.orientation.w = q[0];
+      xyz(p.orientation, q + 1);
+      xyz(o.twist.twist.linear, vel);
+      xyz(o.twist.twist.angular, gyro);
+      if (due(odom))
+        op->publish(o);
+      if (due(tf)) {
+        geometry_msgs::msg::TransformStamped t;
+        t.header = o.header;
+        t.child_frame_id = o.child_frame_id;
+        t.transform.rotation = p.orientation;
+        xyz(t.transform.translation, d->site_xpos + 3 * site);
+        broadcaster.sendTransform(t);
+      }
+      if (sense && due(imu)) {
+        Imu x;
+        x.header.stamp = c.clock;
+        x.header.frame_id = o.child_frame_id;
+        x.orientation = p.orientation;
+        xyz(x.angular_velocity, gyro);
+        xyz(x.linear_acceleration, acc);
+        ip->publish(x);
+      }
+    }
+    if (render.joinable() && due(fps))
+      viewer.snapshot(m, d);
+    mj_step(m, d);
+    std::this_thread::sleep_until(
+        start + nanoseconds((int64_t)((step + 1) * 1e9 / hz / factor)));
+  }
+  viewer.running = false;
+  if (render.joinable())
+    render.join();
+  mj_deleteData(d);
+  mj_deleteModel(m);
+}

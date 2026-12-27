@@ -1,0 +1,247 @@
+<robot name="eflm">
+  <link name="base_link" />
+  <link name="body">
+    <visual>
+      <origin xyz="0 0 0" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/body.stl" />
+      </geometry>
+      <material name="body_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="body_fixed" type="fixed">
+    <origin xyz="0 0 0" rpy="1.5707963267948966 0.0 1.5707963267948966" />
+    <parent link="base_link" />
+    <child link="body" />
+  </joint>
+  <link name="left_hip_motor">
+    <visual>
+      <origin xyz="0 0 0" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/hip_motor.stl" />
+      </geometry>
+      <material name="left_hip_motor_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_hip_motor_fixed" type="fixed">
+    <origin xyz="0.012 0 0" rpy="0.0 0.0 0.0" />
+    <parent link="body" />
+    <child link="left_hip_motor" />
+  </joint>
+  <link name="left_mount" />
+  <joint name="left_mount_fixed" type="fixed">
+    <origin xyz="0.0522 0 0" rpy="-1.5707963267948966 -1.5707963267948966 0.0" />
+    <parent link="body" />
+    <child link="left_mount" />
+  </joint>
+  <link name="left_thigh">
+    <visual>
+      <origin xyz="-2.28983e-16 -6.41848e-17 -3.38271e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/thigh_L1_mirrored.stl" />
+      </geometry>
+      <material name="left_thigh_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_hip" type="continuous">
+    <origin xyz="0 0 0" rpy="0.0 1.1344651535005572 0.0" />
+    <parent link="left_mount" />
+    <child link="left_thigh" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="left_shank">
+    <visual>
+      <origin xyz="-3.95517e-16 2.37169e-20 -1.99493e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/shank_L2_mirrored.stl" />
+      </geometry>
+      <material name="left_shank_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_knee" type="continuous">
+    <origin xyz="0.13 0 0" rpy="0.0 1.2217298123263824 0.0" />
+    <parent link="left_thigh" />
+    <child link="left_shank" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="left_toe">
+    <visual>
+      <origin xyz="-2.35922e-16 1.89735e-18 2.25514e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/toe_L4_mirrored.stl" />
+      </geometry>
+      <material name="left_toe_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.08 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.0125" length="0.015" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="left_ankle" type="continuous">
+    <origin xyz="0.14 0 0" rpy="0.0 -1.2217298123263822 0.0" />
+    <parent link="left_shank" />
+    <child link="left_toe" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="left_spring_upper">
+    <visual>
+      <origin xyz="0 0.0155 0" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/spring_link_upper_mirrored.stl" />
+      </geometry>
+      <material name="left_spring_upper_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_spring_pivot" type="continuous">
+    <origin xyz="0.107 0 0" rpy="0.0 1.269496795905892 0.0" />
+    <parent link="left_thigh" />
+    <child link="left_spring_upper" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="left_spring_lower">
+    <visual>
+      <origin xyz="-2.63678e-16 2.03288e-20 -3.98105e-20" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/spring_link_lower_mirrored.stl" />
+      </geometry>
+      <material name="left_spring_lower_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_spring_extension" type="prismatic">
+    <origin xyz="0.137763 0 0" rpy="3.141592653589793 0.0 3.141592653589793" />
+    <parent link="left_spring_upper" />
+    <child link="left_spring_lower" />
+    <axis xyz="-1 0 0" />
+    <limit lower="-0.1" upper="0.1" velocity="10" effort="500" />
+  </joint>
+  <link name="right_hip_motor">
+    <visual>
+      <origin xyz="0 0 0" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/hip_motor.stl" />
+      </geometry>
+      <material name="right_hip_motor_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_hip_motor_fixed" type="fixed">
+    <origin xyz="-0.012 0 0" rpy="3.141592653589793 0.0 3.141592653589793" />
+    <parent link="body" />
+    <child link="right_hip_motor" />
+  </joint>
+  <link name="right_mount" />
+  <joint name="right_mount_fixed" type="fixed">
+    <origin xyz="-0.0522 0 0" rpy="-1.5707963267948966 -1.5707963267948966 0.0" />
+    <parent link="body" />
+    <child link="right_mount" />
+  </joint>
+  <link name="right_thigh">
+    <visual>
+      <origin xyz="-2.28983e-16 6.41848e-17 -3.38271e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/thigh_L1.stl" />
+      </geometry>
+      <material name="right_thigh_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_hip" type="continuous">
+    <origin xyz="0 0 0" rpy="0.0 1.1344651535005572 0.0" />
+    <parent link="right_mount" />
+    <child link="right_thigh" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="right_shank">
+    <visual>
+      <origin xyz="-3.95517e-16 -2.37169e-20 -1.99493e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/shank_L2.stl" />
+      </geometry>
+      <material name="right_shank_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_knee" type="continuous">
+    <origin xyz="0.13 0 0" rpy="0.0 1.2217298123263824 0.0" />
+    <parent link="right_thigh" />
+    <child link="right_shank" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="right_toe">
+    <visual>
+      <origin xyz="-2.35922e-16 -1.89735e-18 2.25514e-17" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/toe_L4.stl" />
+      </geometry>
+      <material name="right_toe_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.08 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.0125" length="0.015" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="right_ankle" type="continuous">
+    <origin xyz="0.14 0 0" rpy="0.0 -1.2217298123263822 0.0" />
+    <parent link="right_shank" />
+    <child link="right_toe" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="right_spring_upper">
+    <visual>
+      <origin xyz="0 -0.0155 0" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/spring_link_upper.stl" />
+      </geometry>
+      <material name="right_spring_upper_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_spring_pivot" type="continuous">
+    <origin xyz="0.107 0 0" rpy="0.0 1.269496795905892 0.0" />
+    <parent link="right_thigh" />
+    <child link="right_spring_upper" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <link name="right_spring_lower">
+    <visual>
+      <origin xyz="-2.63678e-16 -2.03288e-20 -3.98105e-20" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="package://eflm_description/meshes/spring_link_lower.stl" />
+      </geometry>
+      <material name="right_spring_lower_color">
+        <color rgba="0.42 0.46 0.52 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_spring_extension" type="prismatic">
+    <origin xyz="0.137763 0 0" rpy="3.141592653589793 0.0 3.141592653589793" />
+    <parent link="right_spring_upper" />
+    <child link="right_spring_lower" />
+    <axis xyz="-1 0 0" />
+    <limit lower="-0.1" upper="0.1" velocity="10" effort="500" />
+  </joint>
+</robot>

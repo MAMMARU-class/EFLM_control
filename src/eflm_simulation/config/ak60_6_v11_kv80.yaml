@@ -1,0 +1,10 @@
+mujoco_interface:
+  ros__parameters:
+    peak_nm: 9.0
+    rated_nm: 3.0
+    ratio: 6.0
+    rotor_kg_m2: 0.00002435
+    friction_nm: 0.2
+    damping: 0.03
+    rpm: [0.0, 159.0, 169.0, 193.0, 219.0, 233.0, 249.0, 267.0, 285.0]
+    torque_nm: [9.0, 9.0, 8.0, 6.0, 4.0, 3.0, 2.0, 1.0, 0.0]

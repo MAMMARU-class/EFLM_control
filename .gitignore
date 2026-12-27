@@ -1,0 +1,6 @@
+/build/
+/install/
+/log/
+.sdk/
+.deps/
+__pycache__/

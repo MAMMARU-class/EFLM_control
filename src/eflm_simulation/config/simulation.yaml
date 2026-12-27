@@ -1,0 +1,27 @@
+mujoco_interface:
+  ros__parameters:
+    physics_frequency: 2000
+    motor_command_frequency: 500
+    motor_state_frequency: 500
+    imu_frequency: 500
+    joint_state_frequency: 100
+    odometry_frequency: 100
+    tf_frequency: 100
+    viewer_frequency: 60
+    enable_viewer: true
+    enable_imu: true
+    speed_limit: true
+    timeout: 0.05
+    realtime_factor: 1.0
+    gravity_z: -9.81
+    keyframe: initial
+    # External torso support at zero pitch (Nm/rad, Nm/(rad s), Nm s/rad)
+    pitch_kp: 1500.0
+    pitch_ki: 3000.0
+    pitch_kd: 6.0
+    base_offset: [0.0, 0.0, 0.0] # forward, vertical, pitch
+    mjcf: mjcf/scene.xml
+    motor_names: [left_hip_motor, left_leg_motor, right_hip_motor, right_leg_motor]
+    actuators: [left_hip_torque, left_knee_torque, right_hip_torque, right_knee_torque]
+    joints: [left_hip, left_knee, right_hip, right_knee]
+    limits_nm: [9.0, 9.0, 9.0, 9.0]
