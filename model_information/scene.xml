@@ -1,0 +1,278 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="EFLM biped">
+  <compiler angle="radian" meshdir="meshes" inertiafromgeom="false" />
+
+  <option timestep="0.000125" integrator="implicitfast" />
+
+  <visual>
+    <headlight ambient="0.52 0.52 0.52" diffuse="0.68 0.68 0.68" specular="0.12 0.12 0.12" />
+  </visual>
+
+  <default>
+    <joint damping="0.03" axis="0 1 0" />
+    <geom type="mesh" contype="0" conaffinity="0" rgba="0.16 0.16 0.18 1" />
+    <site size="0.003 0.005 0.005" rgba="1 0.3 0.1 1" />
+  </default>
+
+  <asset>
+    <texture type="skybox" colorspace="auto" name="bright_background" builtin="gradient" rgb1="0.09 0.21 0.34" rgb2="0.38 0.57 0.72" width="512" height="3072" />
+    <texture type="2d" colorspace="auto" name="play_floor_checker" builtin="checker" mark="edge" rgb1="0.21 0.39 0.58" rgb2="0.14 0.29 0.47" markrgb="0.57 0.72 0.84" width="512" height="512" />
+    <material name="play_floor_material" texture="play_floor_checker" texrepeat="8 8" texuniform="true" reflectance="0.08" />
+    <mesh name="body" content_type="model/stl" file="body.stl" />
+    <mesh name="hip_motor" content_type="model/stl" file="hip_motor.stl" />
+    <mesh name="thigh_L1" content_type="model/stl" file="thigh_L1.stl" />
+    <mesh name="shank_L2" content_type="model/stl" file="shank_L2.stl" />
+    <mesh name="toe_L4" content_type="model/stl" file="toe_L4.stl" />
+    <mesh name="spring_link_upper" content_type="model/stl" file="spring_link_upper.stl" />
+    <mesh name="spring_link_lower" content_type="model/stl" file="spring_link_lower.stl" />
+    <mesh name="toe_pad_sector" vertex="0.008 -0.0075 0 0.00796148 -0.0075 0.000784137 0.0125 -0.0075 0 0.0124398 -0.0075 0.00122521 0.008 0.0075 0 0.00796148 0.0075 0.000784137 0.0125 0.0075 0 0.0124398 0.0075 0.00122521" />
+    <mesh name="thigh_L1_mirrored" content_type="model/stl" file="thigh_L1_mirrored.stl" />
+    <mesh name="shank_L2_mirrored" content_type="model/stl" file="shank_L2_mirrored.stl" />
+    <mesh name="toe_L4_mirrored" content_type="model/stl" file="toe_L4_mirrored.stl" />
+    <mesh name="spring_link_upper_mirrored" content_type="model/stl" file="spring_link_upper_mirrored.stl" />
+    <mesh name="spring_link_lower_mirrored" content_type="model/stl" file="spring_link_lower_mirrored.stl" />
+  </asset>
+
+  <worldbody>
+    <geom name="floor" size="0 0 0.05" type="plane" contype="1" conaffinity="2" friction="0.4" solref="0.003" solimp="0.95 0.99" material="play_floor_material" />
+    <light pos="0 -1 1" dir="0 0.707107 -0.707107" diffuse="0.4 0.4 0.4" specular="0.15 0.15 0.15" />
+    <body name="body" quat="0.5 0.5 0.5 0.5">
+      <inertial pos="-1.9e-05 0.048024 -0.029111" quat="0.9993 0.0373916 -0.000313014 -0.00149923" mass="0.524106" diaginertia="0.0019371 0.00155994 0.000835448" />
+      <joint name="forward" type="slide" damping="0" axis="0 0 1" />
+      <joint name="vertical" type="slide" damping="0" />
+      <joint name="pitch" damping="0" pos="0 -0.01255 0.1145" axis="1 0 0" />
+      <geom quat="1 0 0 0" rgba="0.26 0.26 0.28 1" mesh="body" />
+      <site name="body_origin" />
+      <body name="left_hip_motor" pos="0.012 0 0">
+        <inertial pos="0.012461 2e-06 -0.000105" quat="0.709359 0.704825 0.00398043 -0.00400053" mass="0.367986" diaginertia="0.000278631 0.000166758 0.000164335" />
+        <geom rgba="0.26 0.26 0.28 1" mesh="hip_motor" />
+      </body>
+      <body name="left_mount" pos="0.0522 0 0" quat="0.5 -0.5 -0.5 -0.5">
+        <geom name="hit_left_O" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+        <site name="left_O" />
+        <body name="left_thigh" quat="0.843391 0 0.5373 0">
+          <inertial pos="0.024578 0.014222 0.003297" quat="0.459413 0.612305 0.326199 0.554633" mass="0.753942" diaginertia="0.00187609 0.00179208 0.000519015" />
+          <joint name="left_hip" range="-0.959931 0.785398" />
+          <geom pos="-2.28983e-16 -6.41848e-17 -3.38271e-17" quat="1 0 0 0" rgba="0.26 0.26 0.28 1" mesh="thigh_L1_mirrored" />
+          <geom name="hit_left_A" size="0.0125 0.0075" pos="0.107 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+          <site name="left_A" pos="0.107 0 0" />
+          <body name="left_shank" pos="0.13 0 0" quat="0.819152 0 0.573576 0">
+            <inertial pos="0.031476 0.000898 0.001273" quat="0.0175549 0.705422 0.000134432 0.708571" mass="0.129376" diaginertia="0.000288191 0.000284083 1.78408e-05" />
+            <joint name="left_knee" range="-0.942478 1.29154" />
+            <geom pos="-3.95517e-16 2.37169e-20 -1.99493e-17" quat="1 0 0 0" mesh="shank_L2_mirrored" />
+            <geom name="hit_left_B" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+            <site name="left_B" />
+            <body name="left_toe" pos="0.14 0 0" quat="0.819152 0 -0.573576 0">
+              <inertial pos="0.024164 5e-05 -0.002675" quat="-0.00540839 0.698922 -0.00600101 0.715152" mass="0.036148" diaginertia="4.38757e-05 4.35207e-05 1.19938e-06" />
+              <joint name="left_ankle" />
+              <geom pos="-2.35922e-16 1.89735e-18 2.25514e-17" quat="1 0 0 0" mesh="toe_L4_mirrored" />
+              <geom name="left_toe_pad_00" pos="0.08 0 0" quat="1 0 0 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_01" pos="0.08 0 0" quat="0.998795 0 0.0490677 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_02" pos="0.08 0 0" quat="0.995185 0 0.0980171 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_03" pos="0.08 0 0" quat="0.989177 0 0.14673 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_04" pos="0.08 0 0" quat="0.980785 0 0.19509 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_05" pos="0.08 0 0" quat="0.970031 0 0.24298 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_06" pos="0.08 0 0" quat="0.95694 0 0.290285 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_07" pos="0.08 0 0" quat="0.941544 0 0.33689 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_08" pos="0.08 0 0" quat="0.92388 0 0.382683 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_09" pos="0.08 0 0" quat="0.903989 0 0.427555 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_10" pos="0.08 0 0" quat="0.881921 0 0.471397 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_11" pos="0.08 0 0" quat="0.857729 0 0.514103 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_12" pos="0.08 0 0" quat="0.83147 0 0.55557 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_13" pos="0.08 0 0" quat="0.803208 0 0.595699 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_14" pos="0.08 0 0" quat="0.77301 0 0.634393 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_15" pos="0.08 0 0" quat="0.740951 0 0.671559 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_16" pos="0.08 0 0" quat="0.707107 0 0.707107 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_17" pos="0.08 0 0" quat="0.671559 0 0.740951 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_18" pos="0.08 0 0" quat="0.634393 0 0.77301 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_19" pos="0.08 0 0" quat="0.595699 0 0.803208 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_20" pos="0.08 0 0" quat="0.55557 0 0.83147 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_21" pos="0.08 0 0" quat="0.514103 0 0.857729 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_22" pos="0.08 0 0" quat="0.471397 0 0.881921 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_23" pos="0.08 0 0" quat="0.427555 0 0.903989 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_24" pos="0.08 0 0" quat="0.382683 0 0.92388 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_25" pos="0.08 0 0" quat="0.33689 0 0.941544 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_26" pos="0.08 0 0" quat="0.290285 0 0.95694 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_27" pos="0.08 0 0" quat="0.24298 0 0.970031 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_28" pos="0.08 0 0" quat="0.19509 0 0.980785 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_29" pos="0.08 0 0" quat="0.14673 0 0.989177 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_30" pos="0.08 0 0" quat="0.0980171 0 0.995185 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_31" pos="0.08 0 0" quat="0.0490677 0 0.998795 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_32" pos="0.08 0 0" quat="0 0 1 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_33" pos="0.08 0 0" quat="-0.0490677 0 0.998795 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_34" pos="0.08 0 0" quat="-0.0980171 0 0.995185 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_35" pos="0.08 0 0" quat="-0.14673 0 0.989177 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_36" pos="0.08 0 0" quat="-0.19509 0 0.980785 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_37" pos="0.08 0 0" quat="-0.24298 0 0.970031 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_38" pos="0.08 0 0" quat="-0.290285 0 0.95694 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_39" pos="0.08 0 0" quat="-0.33689 0 0.941544 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_40" pos="0.08 0 0" quat="-0.382683 0 0.92388 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_41" pos="0.08 0 0" quat="-0.427555 0 0.903989 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_42" pos="0.08 0 0" quat="-0.471397 0 0.881921 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_43" pos="0.08 0 0" quat="-0.514103 0 0.857729 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_44" pos="0.08 0 0" quat="-0.55557 0 0.83147 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_45" pos="0.08 0 0" quat="-0.595699 0 0.803208 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_46" pos="0.08 0 0" quat="-0.634393 0 0.77301 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_47" pos="0.08 0 0" quat="-0.671559 0 0.740951 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_48" pos="0.08 0 0" quat="-0.707107 0 0.707107 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_49" pos="0.08 0 0" quat="-0.740951 0 0.671559 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_50" pos="0.08 0 0" quat="-0.77301 0 0.634393 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_51" pos="0.08 0 0" quat="-0.803208 0 0.595699 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_52" pos="0.08 0 0" quat="-0.83147 0 0.55557 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_53" pos="0.08 0 0" quat="-0.857729 0 0.514103 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_54" pos="0.08 0 0" quat="-0.881921 0 0.471397 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_55" pos="0.08 0 0" quat="-0.903989 0 0.427555 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_56" pos="0.08 0 0" quat="-0.92388 0 0.382683 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_57" pos="0.08 0 0" quat="-0.941544 0 0.33689 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_58" pos="0.08 0 0" quat="-0.95694 0 0.290285 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_59" pos="0.08 0 0" quat="-0.970031 0 0.24298 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_60" pos="0.08 0 0" quat="-0.980785 0 0.19509 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_61" pos="0.08 0 0" quat="-0.989177 0 0.14673 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_62" pos="0.08 0 0" quat="-0.995185 0 0.0980171 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="left_toe_pad_63" pos="0.08 0 0" quat="-0.998795 0 0.0490677 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="hit_left_C" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <geom name="hit_left_Y" size="0.0125 0.0075" pos="0.08 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <geom name="hit_left_D" size="0.0125 0.0075" pos="-0.03 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <site name="left_C" />
+              <site name="left_Y" pos="0.08 0 0" />
+              <site name="left_D" pos="-0.03 0 0" />
+              <site name="left_toe_pad_tip" pos="0.0925 0 0" />
+            </body>
+          </body>
+          <body name="left_spring_upper" pos="0.107 0 0" quat="0.805221 0 0.592975 0">
+            <inertial pos="0.059368 0.000111 -0.001283" quat="-0.000881087 0.690475 -0.000959064 0.723355" mass="0.065788" diaginertia="8.72654e-05 8.26944e-05 7.68748e-06" />
+            <joint name="left_spring_pivot" />
+            <geom pos="0 0.0155 0" quat="1 0 0 0" rgba="0.75 0.75 0.78 1" mesh="spring_link_upper_mirrored" />
+            <body name="left_spring_lower" pos="0.137763 0 0" quat="0 0 1 0">
+              <inertial pos="0.03722 0 0" quat="0.5 0.5 0.5 0.5" mass="0.018211" diaginertia="1.48545e-05 1.48329e-05 3.33596e-07" />
+              <joint name="left_spring_extension" type="slide" stiffness="17430" springref="-0.00276299" damping="1" axis="-1 0 0" />
+              <geom pos="-2.63678e-16 2.03288e-20 -3.98105e-20" quat="1 0 0 0" rgba="0.8 0.8 0.85 1" mesh="spring_link_lower_mirrored" />
+              <site name="left_spring_D" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_hip_motor" pos="-0.012 0 0" quat="0 0 1 0">
+        <inertial pos="0.012461 2e-06 -0.000105" quat="0.709359 0.704825 0.00398043 -0.00400053" mass="0.367986" diaginertia="0.000278631 0.000166758 0.000164335" />
+        <geom rgba="0.26 0.26 0.28 1" mesh="hip_motor" />
+      </body>
+      <body name="right_mount" pos="-0.0522 0 0" quat="0.5 -0.5 -0.5 -0.5">
+        <geom name="hit_right_O" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+        <site name="right_O" />
+        <body name="right_thigh" quat="0.843391 0 0.5373 0">
+          <inertial pos="0.024578 -0.014222 0.003297" quat="0.554633 0.326199 0.612305 0.459413" mass="0.753942" diaginertia="0.00187609 0.00179208 0.000519015" />
+          <joint name="right_hip" range="-0.959931 0.785398" />
+          <geom pos="-2.28983e-16 6.41848e-17 -3.38271e-17" quat="1 0 0 0" rgba="0.26 0.26 0.28 1" mesh="thigh_L1" />
+          <geom name="hit_right_A" size="0.0125 0.0075" pos="0.107 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+          <site name="right_A" pos="0.107 0 0" />
+          <body name="right_shank" pos="0.13 0 0" quat="0.819152 0 0.573576 0">
+            <inertial pos="0.031476 -0.000898 0.001273" quat="-0.0175549 0.705422 -0.000134432 0.708571" mass="0.129376" diaginertia="0.000288191 0.000284083 1.78408e-05" />
+            <joint name="right_knee" range="-0.942478 1.29154" />
+            <geom pos="-3.95517e-16 -2.37169e-20 -1.99493e-17" quat="1 0 0 0" mesh="shank_L2" />
+            <geom name="hit_right_B" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+            <site name="right_B" />
+            <body name="right_toe" pos="0.14 0 0" quat="0.819152 0 -0.573576 0">
+              <inertial pos="0.024164 -5e-05 -0.002675" quat="0.00540839 0.698922 0.00600101 0.715152" mass="0.036148" diaginertia="4.38757e-05 4.35207e-05 1.19938e-06" />
+              <joint name="right_ankle" />
+              <geom pos="-2.35922e-16 -1.89735e-18 2.25514e-17" quat="1 0 0 0" mesh="toe_L4" />
+              <geom name="right_toe_pad_00" pos="0.08 0 0" quat="1 0 0 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_01" pos="0.08 0 0" quat="0.998795 0 0.0490677 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_02" pos="0.08 0 0" quat="0.995185 0 0.0980171 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_03" pos="0.08 0 0" quat="0.989177 0 0.14673 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_04" pos="0.08 0 0" quat="0.980785 0 0.19509 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_05" pos="0.08 0 0" quat="0.970031 0 0.24298 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_06" pos="0.08 0 0" quat="0.95694 0 0.290285 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_07" pos="0.08 0 0" quat="0.941544 0 0.33689 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_08" pos="0.08 0 0" quat="0.92388 0 0.382683 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_09" pos="0.08 0 0" quat="0.903989 0 0.427555 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_10" pos="0.08 0 0" quat="0.881921 0 0.471397 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_11" pos="0.08 0 0" quat="0.857729 0 0.514103 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_12" pos="0.08 0 0" quat="0.83147 0 0.55557 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_13" pos="0.08 0 0" quat="0.803208 0 0.595699 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_14" pos="0.08 0 0" quat="0.77301 0 0.634393 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_15" pos="0.08 0 0" quat="0.740951 0 0.671559 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_16" pos="0.08 0 0" quat="0.707107 0 0.707107 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_17" pos="0.08 0 0" quat="0.671559 0 0.740951 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_18" pos="0.08 0 0" quat="0.634393 0 0.77301 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_19" pos="0.08 0 0" quat="0.595699 0 0.803208 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_20" pos="0.08 0 0" quat="0.55557 0 0.83147 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_21" pos="0.08 0 0" quat="0.514103 0 0.857729 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_22" pos="0.08 0 0" quat="0.471397 0 0.881921 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_23" pos="0.08 0 0" quat="0.427555 0 0.903989 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_24" pos="0.08 0 0" quat="0.382683 0 0.92388 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_25" pos="0.08 0 0" quat="0.33689 0 0.941544 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_26" pos="0.08 0 0" quat="0.290285 0 0.95694 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_27" pos="0.08 0 0" quat="0.24298 0 0.970031 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_28" pos="0.08 0 0" quat="0.19509 0 0.980785 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_29" pos="0.08 0 0" quat="0.14673 0 0.989177 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_30" pos="0.08 0 0" quat="0.0980171 0 0.995185 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_31" pos="0.08 0 0" quat="0.0490677 0 0.998795 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_32" pos="0.08 0 0" quat="0 0 1 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_33" pos="0.08 0 0" quat="-0.0490677 0 0.998795 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_34" pos="0.08 0 0" quat="-0.0980171 0 0.995185 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_35" pos="0.08 0 0" quat="-0.14673 0 0.989177 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_36" pos="0.08 0 0" quat="-0.19509 0 0.980785 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_37" pos="0.08 0 0" quat="-0.24298 0 0.970031 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_38" pos="0.08 0 0" quat="-0.290285 0 0.95694 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_39" pos="0.08 0 0" quat="-0.33689 0 0.941544 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_40" pos="0.08 0 0" quat="-0.382683 0 0.92388 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_41" pos="0.08 0 0" quat="-0.427555 0 0.903989 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_42" pos="0.08 0 0" quat="-0.471397 0 0.881921 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_43" pos="0.08 0 0" quat="-0.514103 0 0.857729 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_44" pos="0.08 0 0" quat="-0.55557 0 0.83147 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_45" pos="0.08 0 0" quat="-0.595699 0 0.803208 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_46" pos="0.08 0 0" quat="-0.634393 0 0.77301 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_47" pos="0.08 0 0" quat="-0.671559 0 0.740951 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_48" pos="0.08 0 0" quat="-0.707107 0 0.707107 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_49" pos="0.08 0 0" quat="-0.740951 0 0.671559 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_50" pos="0.08 0 0" quat="-0.77301 0 0.634393 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_51" pos="0.08 0 0" quat="-0.803208 0 0.595699 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_52" pos="0.08 0 0" quat="-0.83147 0 0.55557 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_53" pos="0.08 0 0" quat="-0.857729 0 0.514103 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_54" pos="0.08 0 0" quat="-0.881921 0 0.471397 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_55" pos="0.08 0 0" quat="-0.903989 0 0.427555 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_56" pos="0.08 0 0" quat="-0.92388 0 0.382683 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_57" pos="0.08 0 0" quat="-0.941544 0 0.33689 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_58" pos="0.08 0 0" quat="-0.95694 0 0.290285 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_59" pos="0.08 0 0" quat="-0.970031 0 0.24298 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_60" pos="0.08 0 0" quat="-0.980785 0 0.19509 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_61" pos="0.08 0 0" quat="-0.989177 0 0.14673 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_62" pos="0.08 0 0" quat="-0.995185 0 0.0980171 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="right_toe_pad_63" pos="0.08 0 0" quat="-0.998795 0 0.0490677 0" rgba="0.58 0.49 0.12 1" mesh="toe_pad_sector" />
+              <geom name="hit_right_C" size="0.0125 0.0075" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <geom name="hit_right_Y" size="0.0125 0.0075" pos="0.08 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <geom name="hit_right_D" size="0.0125 0.0075" pos="-0.03 0 0" quat="0.707107 0.707107 0 0" type="cylinder" contype="2" conaffinity="1" friction="0.4" solref="0.003" solimp="0.95 0.99" rgba="0 0 0 0" />
+              <site name="right_C" />
+              <site name="right_Y" pos="0.08 0 0" />
+              <site name="right_D" pos="-0.03 0 0" />
+              <site name="right_toe_pad_tip" pos="0.0925 0 0" />
+            </body>
+          </body>
+          <body name="right_spring_upper" pos="0.107 0 0" quat="0.805221 0 0.592975 0">
+            <inertial pos="0.059368 -0.000111 -0.001283" quat="0.000881087 0.690475 0.000959064 0.723355" mass="0.065788" diaginertia="8.72654e-05 8.26944e-05 7.68748e-06" />
+            <joint name="right_spring_pivot" />
+            <geom pos="0 -0.0155 0" quat="1 0 0 0" rgba="0.75 0.75 0.78 1" mesh="spring_link_upper" />
+            <body name="right_spring_lower" pos="0.137763 0 0" quat="0 0 1 0">
+              <inertial pos="0.03722 0 0" quat="0.5 0.5 0.5 0.5" mass="0.018211" diaginertia="1.48545e-05 1.48329e-05 3.33596e-07" />
+              <joint name="right_spring_extension" type="slide" stiffness="17430" springref="-0.00276299" damping="1" axis="-1 0 0" />
+              <geom pos="-2.63678e-16 -2.03288e-20 -3.98105e-20" quat="1 0 0 0" rgba="0.8 0.8 0.85 1" mesh="spring_link_lower" />
+              <site name="right_spring_D" />
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <connect site1="left_spring_D" site2="left_D" solref="0.00025" solimp="0.9999 0.9999" />
+    <connect site1="right_spring_D" site2="right_D" solref="0.00025" solimp="0.9999 0.9999" />
+  </equality>
+
+  <actuator>
+    <general name="left_hip_torque" joint="left_hip" />
+    <general name="left_knee_torque" joint="left_knee" />
+    <general name="right_hip_torque" joint="right_hip" />
+    <general name="right_knee_torque" joint="right_knee" />
+  </actuator>
+<keyframe><key name="initial" qpos="0.0 0.2668915355659969 0.12 -0.15784189327319997 0.24446306968714504 -0.09493285616945846 0.2423588613514629 -0.0027629867529999907 -0.15784189327319997 0.24446306968714504 -0.09493285616945846 0.2423588613514629 -0.0027629867529999907" qvel="0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0" ctrl="0.0 0.0 0.0 0.0" /></keyframe></mujoco>
