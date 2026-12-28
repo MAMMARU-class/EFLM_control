@@ -157,6 +157,21 @@ int main(int argc, char **argv) {
   const double kp = param("pitch_kp", 1500.0);
   const double ki = param("pitch_ki", 3000.0);
   const double kd = param("pitch_kd", 6.0);
+  const bool replay = param("reference_sync", false);
+  const int samples = param("reference_samples", 0);
+  if (replay) {
+    auto q = config("reference_q"), v = config("reference_v");
+    if (q.size() != m->nq || v.size() != m->nv || hz != 2000 || cmd != 500 ||
+        motor != 500)
+      throw std::invalid_argument("reference model or rate mismatch");
+    std::copy(q.begin(), q.end(), d->qpos);
+    std::copy(v.begin(), v.end(), d->qvel);
+  }
+  auto truth =
+      replay ? n->create_publisher<Command>("ground_truth/control_state", 1)
+             : nullptr;
+  unsigned sequence = 0;
+  bool received = false;
   double pitch_integral = 0.0;
   mj_forward(m, d);
   auto mp = n->create_publisher<Joint>("motor_states", 10),
@@ -183,9 +198,13 @@ int main(int argc, char **argv) {
   if (!cpg)
     sub = n->create_subscription<Command>(
         "motor_commands", 1, [&](Command::ConstSharedPtr msg) {
+          if (replay && (msg->layout.dim.empty() ||
+                         msg->layout.dim[0].label != std::to_string(sequence)))
+            return;
           if (msg->data.size() == 4 &&
               std::all_of(msg->data.begin(), msg->data.end(),
                           [](double x) { return std::isfinite(x); })) {
+            received = true;
             held = msg->data;
             last = d->time;
           } else
@@ -263,6 +282,51 @@ int main(int argc, char **argv) {
         }
         contacts->publish(touch);
         publish(motors, j, mp, true);
+        if (replay) {
+          sequence = step / 4 + 1;
+          if (samples > 0 && sequence > samples)
+            break;
+          Command state;
+          state.layout.dim.resize(1);
+          state.layout.dim[0].label = std::to_string(sequence);
+          state.layout.dim[0].size = state.layout.dim[0].stride = 34;
+          auto &x = state.data;
+          x.push_back(d->time);
+          x.insert(x.end(), d->qpos, d->qpos + m->nq);
+          x.insert(x.end(), d->qvel, d->qvel + m->nv);
+          for (int i = 0; i < 2; i++) {
+            x.push_back(touch.data[i]);
+            double fx = 0, fz = 0;
+            for (int k = 0; k < d->ncon; k++) {
+              auto &c = d->contact[k];
+              if (c.geom[0] != floor_id || c.geom[1] != toes[i])
+                continue;
+              double w[6], f[3];
+              mj_contactForce(m, d, k, w);
+              mju_mulMatTVec3(f, c.frame, w);
+              fx += f[0];
+              fz += f[2];
+            }
+            x.push_back(fx);
+            x.push_back(fz);
+          }
+          x.push_back(d->qfrc_applied[pitch_v]);
+          received = false;
+          auto retry = steady_clock::now();
+          while (rclcpp::ok() && !received) {
+            if (steady_clock::now() >= retry) {
+              truth->publish(state);
+              retry = steady_clock::now() + milliseconds(100);
+            }
+            rclcpp::spin_some(n);
+            std::this_thread::sleep_for(microseconds(50));
+          }
+          if (!rclcpp::ok())
+            break;
+          for (int i = 0; i < 4; i++)
+            d->ctrl[a[i]] =
+                model.limit(held[i], motors.velocity[i], caps[i], speed);
+        }
         if (cpg) {
           const auto R = d->site_xmat + 9 * site;
           held = cpg->update(motors, d->site_xpos[3 * site + 2],

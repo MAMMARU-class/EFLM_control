@@ -47,3 +47,20 @@
   ```bash
   /usr/bin/python3 SLIP_test/multi-body/torque.py graph
   ```
+
+# ROS2 参照軌道
+
+- ZIPの参照トルクを直接再生する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=direct
+  ```
+
+- 参照トルクと関節角度PDで軌道を追従する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=position_pd
+  ```
+
+- 全身QPで参照軌道を追従する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=wbc
+  ```
