@@ -21,18 +21,15 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 mapping.py
 
 ## 保存仕様
 
-startup と steady にそれぞれ common.npz、left.npz、right.npz を保存する。
-各ファイルのキーは ReferenceTrajectory の階層を / で区切る。
-例は `np.load("steady/left.npz")["LeftLeg/Motor/torque"]`。
-common に Timing、Body、CoM、Metadata、両脚ファイルに各脚の全項目を格納。
-軸は x 前方、z 上方。単位は SI。各区間はローカル時刻、2 ms標本、終端を含まない。
-位置は共通の世界座標。Footはパッド中心Yで、床面より半径12.5 mm上に接地する。
-接触予定と各相の時間は時刻×左右。該当相以外の時間は0。
-始動の cycle_duration と stride_length は始動区間長と移動量に読み替える。
-始動の target_velocity は元のSLIP設定値、定常は選択した周期平均。
-ばね力は伸長に対する復元力を負とし、予圧と粘性を含む。
-Playback/pivot は再生用の従属関節。Diagnostics/balance_residual は
-前後力、鉛直力、ピッチ反力トルク、左右のばね座標の力残差。
+`SLIP_base_traj/startup` と `SLIP_base_traj/steady` に共通データの
+`common.npz` と、左右それぞれの `left_stance.npz`、`left_swing.npz`、
+`right_stance.npz`、`right_swing.npz` を保存する。
+各相ファイルの `Timing/sample_index` で共通時間列と対応付ける。
+
+配布用は `SLIP_base_traj.zip`。ROS2プロジェクトへ移動して展開し、制御器から利用する。
+ZIPには軌道データ、`manifest.json`、`report.json`、`FORMAT.md` を含む。
+仕様は `_docs/EFLM_reference_trajectory_design.md` と同梱の `FORMAT.md` を参照。
+再梱包は `/usr/bin/python3 package_trajectory.py` で実行する。
 
 ## 計算と制約
 

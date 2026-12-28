@@ -5,7 +5,7 @@ from common import ROOT, model, mj, np
 
 
 def load(m, name):
-    directory = ROOT/name
+    directory = ROOT/'SLIP_base_traj'/name
     with np.load(directory/'common.npz') as data:
         t = data['Timing/time']
         q = np.zeros((len(t), m.nq))
@@ -15,10 +15,12 @@ def load(m, name):
     for i,side in enumerate(('left','right')):
         j = 3+5*i
         prefix = side.capitalize()+'Leg/'
-        with np.load(directory/(side+'.npz')) as leg:
-            q[:,j:j+3] = leg[prefix+'Joint/position']
-            q[:,j+3] = leg[prefix+'Playback/pivot']
-            q[:,j+4] = leg[prefix+'Spring/displacement']+m.qpos_spring[j+4]
+        for phase in ('stance','swing'):
+            with np.load(directory/(side+'_'+phase+'.npz')) as leg:
+                indices = leg['Timing/sample_index']
+                q[indices,j:j+3] = leg[prefix+'Joint/position']
+                q[indices,j+3] = leg[prefix+'Playback/pivot']
+                q[indices,j+4] = leg[prefix+'Spring/displacement']+m.qpos_spring[j+4]
     return q, duration, stride
 
 

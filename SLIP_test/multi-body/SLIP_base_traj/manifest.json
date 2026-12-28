@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "sample_period_s": 0.002,
+  "coordinate_order": [
+    "x",
+    "z"
+  ],
+  "leg_order": [
+    "left",
+    "right"
+  ],
+  "segments": [
+    "startup",
+    "steady"
+  ],
+  "phases": [
+    "stance",
+    "swing"
+  ],
+  "array_format": "NumPy compressed NPZ, allow_pickle=False",
+  "steady_repeat": "Add k*Metadata/stride_length to world x positions on cycle k"
+}

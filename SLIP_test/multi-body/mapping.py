@@ -181,7 +181,12 @@ def save(directory, q, com, foot, force, torque, ds, contact, residual, stride, 
         for j,key in enumerate(('Fx','Fz')):
             fields['GroundReactionForce/'+key] = force[sl,i,j]
         fields['Playback/pivot'] = q[sl,6+5*i]
-        np.savez_compressed(directory/(side+'.npz'),**{prefix+k:v for k,v in fields.items()})
+        for phase, flag in [('stance', True), ('swing', False)]:
+            indices = np.flatnonzero(contact[sl,i] == flag)
+            selected = {prefix+k:v[indices] for k,v in fields.items()}
+            selected['Timing/sample_index'] = indices
+            selected['Timing/time'] = common['Timing/time'][indices]
+            np.savez_compressed(directory/(side+'_'+phase+'.npz'), **selected)
 
 
 if __name__=='__main__':
@@ -210,7 +215,7 @@ if __name__=='__main__':
     report = {}
     for name,a,b,travel in [('startup',0,start,actual[start,0]-actual[0,0]),
                             ('steady',start,end,stride)]:
-        save(ROOT/name,q,actual,foot,force,torque,ds,contact,res,travel,a,b)
+        save(ROOT/'SLIP_base_traj'/name,q,actual,foot,force,torque,ds,contact,res,travel,a,b)
         report[name] = dict(duration_s=(b-a)*DT,travel_m=travel,
             mean_speed=travel/((b-a)*DT),pitch_rms_before_Nm=rms(baseline[a:b,2]),
             pitch_rms_Nm=rms(res[a:b,2]),pitch_peak_Nm=float(abs(res[a:b,2]).max()),
@@ -220,4 +225,7 @@ if __name__=='__main__':
             max_com_error_m=float(np.linalg.norm(actual[a:b]-com[a:b],axis=1).max()))
     report['cycle_pose_error'] = float(abs((q[end]-q[start])-np.r_[stride,np.zeros(12)]).max())
     print(report)
-    (ROOT/'report.json').write_text(json.dumps(report,indent=2)+'\n')
+    (ROOT/'SLIP_base_traj/report.json').write_text(json.dumps(report,indent=2)+'\n')
+
+    from package_trajectory import package
+    package()
