@@ -22,17 +22,28 @@
   MPLBACKEND=Agg /usr/bin/python3 SLIP_test/main.py --export
   ```
 
-- SLIP軌道を全身参照軌道へ写像する。
+- トルクQPで全身運動を生成する。
   ```bash
-  cd SLIP_test/multi-body && OPENBLAS_NUM_THREADS=1 /usr/bin/python3 mapping.py
+  /usr/bin/python3 SLIP_test/multi-body/torque.py
   ```
 
-- 全身参照軌道をMuJoCoで再生する。
+- 積分済みの全身運動を図で再生する。
   ```bash
-  cd SLIP_test/multi-body && /usr/bin/python3 play.py
+  /usr/bin/python3 SLIP_test/multi-body/torque.py play
   ```
 
-- 全身参照軌道の配布用ZIPを更新する。
+- 加速区間と定常20歩のトルクを生成し、MuJoCoで繰り返し再積分する。
   ```bash
-  /usr/bin/python3 SLIP_test/multi-body/package_trajectory.py
+  /usr/bin/python3 SLIP_test/multi-body/torque.py physics
+  ```
+
+- ROS2と同じ指令保持で物理積分する。
+  ```bash
+  /usr/bin/python3 SLIP_test/multi-body/torque.py --hold
+  /usr/bin/python3 SLIP_test/multi-body/torque.py physics --hold
+  ```
+
+- 保存済みの関節角・トルク・ばね伸長をグラフ表示する。
+  ```bash
+  /usr/bin/python3 SLIP_test/multi-body/torque.py graph
   ```
