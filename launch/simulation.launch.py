@@ -19,6 +19,10 @@ def start(context):
     for key in ('mjcf', 'enable_viewer'):
         if value(key):
             params[key] = yaml.safe_load(value(key))
+    if yaml.safe_load(value('enable_rl')):
+        params.update(enable_rl=True, target=float(value('target')),
+                      pitch_kp=0., pitch_ki=0., pitch_kd=0.,
+                      base_offset=[0., 0., .12])
     clock = {'use_sim_time': yaml.safe_load(value('use_sim_time'))}
     description = ParameterValue(xacro.process_file(value('urdf')).toxml(), value_type=str)
     nodes = [
@@ -36,7 +40,7 @@ def start(context):
 def generate_launch_description():
     desc = Path(get_package_share_directory('eflm_description'))
     cfg = Path(get_package_share_directory('eflm_simulation')) / 'config'
-    defaults = dict(config=cfg / 'simulation.yaml', motor_config=cfg / 'ak60_6_v11_kv80.yaml',
+    defaults = dict(enable_rl='false', target='0.5', config=cfg / 'simulation.yaml', motor_config=cfg / 'ak60_6_v11_kv80.yaml',
                     urdf=desc / 'urdf/robot.urdf.xacro', rviz_config=desc / 'rviz/robot.rviz',
                     mjcf='', enable_viewer='', enable_rviz='true', use_sim_time='true')
     return LaunchDescription([DeclareLaunchArgument(k, default_value=str(v))

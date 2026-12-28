@@ -1,0 +1,36 @@
+{
+  "reference": {
+    "mass": 3.2670079999999997,
+    "max_hip_to_foot_m": 0.34467028102009584,
+    "com_from_hip_m": [
+      -0.0027150137508920613,
+      -3.048053142196398e-06,
+      -0.031501980910453885
+    ],
+    "reference_joint_positions": [
+      0.3594704803516281,
+      -0.9424779999999999,
+      0.7903469605300671,
+      -0.9442718977643993,
+      -0.00276299
+    ],
+    "reference_definition": "maximum extension within joint and spring travel limits; toe Y under hip"
+  },
+  "simulation": {
+    "min_stance_length_m": 0.2582955080850744,
+    "max_compression_m": 0.021704491914925628,
+    "flights": 38,
+    "distance_m": 4.4130387007323755,
+    "min_com_height_m": 0.2582846064874362,
+    "energy_change_range_J": 1.9414641955061764,
+    "initial_vx": 0.0,
+    "initial_vz": 0.0,
+    "max_hip_length_m": 0.32261480117857877,
+    "max_com_height_m": 0.29925660531016457,
+    "initial_tilt_rad": 0.035,
+    "nominal_leg_length_m": 0.28,
+    "stiffness_N_m": 6000.0,
+    "mean_step_interval_s": 0.2117777777777778,
+    "same_leg_cycle_s": 0.4235555555555556
+  }
+}

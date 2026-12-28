@@ -1,4 +1,5 @@
 #include "eflm_simulation/mujoco_interface.hpp"
+#include "eflm_simulation/cpg.hpp"
 #include "eflm_simulation/motor_model.hpp"
 #include <GL/freeglut.h>
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -9,6 +10,7 @@
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
+#include <std_msgs/msg/u_int8_multi_array.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 #include <thread>
 using namespace std::chrono;
@@ -165,16 +167,30 @@ int main(int argc, char **argv) {
   tf2_ros::TransformBroadcaster broadcaster(n);
   Values held(4);
   double last = -INFINITY;
-  auto sub = n->create_subscription<Command>(
-      "motor_commands", 1, [&](Command::ConstSharedPtr msg) {
-        if (msg->data.size() == 4 &&
-            std::all_of(msg->data.begin(), msg->data.end(),
-                        [](double x) { return std::isfinite(x); })) {
-          held = msg->data;
-          last = d->time;
-        } else
-          last = -INFINITY;
-      });
+  using Contact = std_msgs::msg::UInt8MultiArray;
+  auto contacts = n->create_publisher<Contact>("contact_states", 10);
+  int floor_id = id(mjOBJ_GEOM, "floor");
+  int toes[] = {id(mjOBJ_GEOM, "hit_left_Y"), id(mjOBJ_GEOM, "hit_right_Y")};
+  std::unique_ptr<Cpg> cpg;
+  if (param("enable_rl", false)) {
+    if (cmd != 500 || motor != 500 || hz % 500 || !sense ||
+        names != Names{"left_hip", "left_knee", "right_hip", "right_knee"})
+      throw std::invalid_argument(
+          "CPG requires 500 Hz motors, standard order and IMU");
+    cpg = std::make_unique<Cpg>(*n);
+  }
+  rclcpp::Subscription<Command>::SharedPtr sub;
+  if (!cpg)
+    sub = n->create_subscription<Command>(
+        "motor_commands", 1, [&](Command::ConstSharedPtr msg) {
+          if (msg->data.size() == 4 &&
+              std::all_of(msg->data.begin(), msg->data.end(),
+                          [](double x) { return std::isfinite(x); })) {
+            held = msg->data;
+            last = d->time;
+          } else
+            last = -INFINITY;
+        });
   auto sensor = [&](auto name) {
     return d->sensordata + m->sensor_adr[id(mjOBJ_SENSOR, name)];
   };
@@ -204,7 +220,8 @@ int main(int argc, char **argv) {
                   pow(std::max(-ds, 0.), 1.2)) -
           3.4 * u * u * (3 - 2 * u);
     }
-    // External support moment about world Y. Zero pitch aligns the IMU with world.
+    // External support moment about world Y. Zero pitch aligns the IMU with
+    // world.
     const double pitch_error = -d->qpos[pitch_q];
     pitch_integral += pitch_error * m->opt.timestep;
     d->qfrc_applied[pitch_v] =
@@ -232,8 +249,30 @@ int main(int argc, char **argv) {
         }
         pub->publish(out);
       };
-      if (due(motor))
+      if (due(motor)) {
+        Contact touch;
+        touch.data = {0, 0};
+        for (int k = 0; k < d->ncon; k++) {
+          const auto &c = d->contact[k];
+          if (c.dist > 0)
+            continue;
+          for (int i = 0; i < 2; i++)
+            if ((c.geom[0] == floor_id && c.geom[1] == toes[i]) ||
+                (c.geom[1] == floor_id && c.geom[0] == toes[i]))
+              touch.data[i] = 1;
+        }
+        contacts->publish(touch);
         publish(motors, j, mp, true);
+        if (cpg) {
+          const auto R = d->site_xmat + 9 * site;
+          held = cpg->update(motors, d->site_xpos[3 * site + 2],
+                             atan2(R[2], R[0]), gyro[1], touch.data);
+          last = d->time;
+          for (int i = 0; i < 4; i++)
+            d->ctrl[a[i]] =
+                model.limit(held[i], motors.velocity[i], caps[i], speed);
+        }
+      }
       if (due(joint))
         publish(all, links, jp, false);
       Odom o;
