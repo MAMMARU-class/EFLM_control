@@ -1,0 +1,29 @@
+{
+  "startup": {
+    "duration_s": 5.556,
+    "travel_m": 2.331668452259041,
+    "mean_speed": 0.419666748066782,
+    "pitch_rms_before_Nm": 0.6796204345775831,
+    "pitch_rms_Nm": 0.46270979366749226,
+    "pitch_peak_Nm": 2.4266472633267084,
+    "translation_rms_N": 0.9598687344859165,
+    "passive_rms_N": 11.671385253194394,
+    "max_torque_Nm": 11.701539204830741,
+    "max_foot_error_m": 2.762156172097799e-07,
+    "max_com_error_m": 2.881161321518856e-07
+  },
+  "steady": {
+    "duration_s": 0.422,
+    "travel_m": 0.3330035794840396,
+    "mean_speed": 0.789108008256018,
+    "pitch_rms_before_Nm": 0.7946561265318798,
+    "pitch_rms_Nm": 0.571233350594575,
+    "pitch_peak_Nm": 2.348703672237509,
+    "translation_rms_N": 2.3124909611730304,
+    "passive_rms_N": 12.754191270805423,
+    "max_torque_Nm": 11.751089154447486,
+    "max_foot_error_m": 2.764648454456278e-07,
+    "max_com_error_m": 2.881974712763604e-07
+  },
+  "cycle_pose_error": 1.5543122344752192e-15
+}
