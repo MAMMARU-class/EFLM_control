@@ -77,7 +77,7 @@ JSONはUTF-8のメタデータ・計算結果、MDはUTF-8の仕様書。
 | Timing/sample_index | M | 共通時間列の行番号 |
 | Timing/time | M | 区間内時刻、s |
 | Leg/Joint/position, velocity, acceleration | 各M×3 | Hip・Knee・受動Ankle、rad、rad/s、rad/s² |
-| Leg/Motor/torque | M×2 | Hip・Knee出力軸の要求トルク、Nm |
+| Leg/Motor/torque | M×2 | 配布ZIPではTN制約付きQPのHip・Knee出力軸指令、Nm。生成元の展開ディレクトリでは写像時の要求トルク |
 | Leg/Spring/displacement | M | 伸長変位ds、m |
 | Leg/Spring/velocity | M | dsの時間微分、m/s |
 | Leg/Spring/force | M | 復元力、N。伸長に抗する方向が負。予圧・粘性を含む |
@@ -99,13 +99,11 @@ JSONはUTF-8のメタデータ・計算結果、MDはUTF-8の仕様書。
 `manifest.json` はバージョン、標本周期、座標順序、区間名、相名を持つ。
 `report.json` は区間ごとの誤差・反力・要求トルク等の計算結果を持つ。
 現在の定常参照は飛行区間で周期接続した軌道。
-要求トルクがモータ上限を超える箇所と動力学残差があるため、利用する制御器で実現可能性を考慮する。
+生成元の要求トルクがモータ上限を超える箇所と動力学残差があるため、利用する制御器で実現可能性を考慮する。配布ZIPの `Motor/torque` はMuJoCo積分中のQP指令をTN制約後に保存した値。実際の各積分ステップで適用した値は `integrated/motion.npz` の `applied` に保存する。
 
 ## 生成と読み込み
 
-`SLIP_test/multi-body` で `OPENBLAS_NUM_THREADS=1 /usr/bin/python3 mapping.py` を実行すると
-軌道、仕様書、メタデータ、ZIPを生成する。
-既存の保存データを再梱包する場合は `/usr/bin/python3 package_trajectory.py` を使う。
+`SLIP_test/multi-body` で `/usr/bin/python3 torque.py` を実行すると、TN制約付きトルク軌道を計算し、同ディレクトリの `SLIP_base_traj.zip` とプロジェクトの `src/reference/SLIP_base_traj.zip` を更新する。
 
 ```python
 import numpy as np

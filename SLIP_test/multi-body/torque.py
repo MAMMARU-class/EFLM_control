@@ -2,7 +2,13 @@
 from common import ROOT, model, mj, np
 from inverse_dynamics import dynamics
 import argparse
+from io import BytesIO
+import json
+import os
+import shutil
+import tempfile
 import time
+from zipfile import ZipFile, ZIP_DEFLATED
 
 M = [3,4,8,9]
 S = [7,12]
@@ -64,7 +70,6 @@ def reference(m, cycles):
                     prefix = side.capitalize()+'Leg/'
                     ff[phase,idx,2*i:2*i+2] = (swing[idx,i] if phase == 0 else leg[prefix+'Motor/torque'])
                     feet[idx,i] = leg[prefix+'Foot/position']
-            np.save(OUT/f'{name}_{label}.npy',ff[phase])
         for k in range(cycles if name=='steady' else 1):
             pose = q.copy()
             pose[:,0] += k*stride
@@ -158,6 +163,18 @@ def generate(m, cycles, hold, path):
     q,ff,contact,com,feet = reference(m,cycles)
     v = np.gradient(q,.002,axis=0)
     pos,vel,cmd,actual,toes,applied,grf,support = rollout(m,q,v,ff,contact,feet,hold=hold)
+    # Store the bounded QP output for each leg and phase, not the unbounded feedforward.
+    startup_count = len(load(m, 'startup')[0])
+    steady_count = len(load(m, 'steady')[0])
+    for name, offset, count in (('startup', 0, startup_count),
+                                ('steady', startup_count, steady_count)):
+        torque = cmd[offset:offset+count]
+        phase_contact = contact[offset:offset+count]
+        for label, mask in (('stance', phase_contact), ('swing', ~phase_contact)):
+            phase_torque = np.zeros_like(torque)
+            for leg in range(2):
+                phase_torque[mask[:, leg], 2*leg:2*leg+2] = torque[mask[:, leg], 2*leg:2*leg+2]
+            np.save(OUT/f'{name}_{label}.npy', phase_torque)
     print('rms',np.mean((com-actual)**2,axis=0)**.5,'toe',np.mean((feet-toes)**2)**.5)
     print('peak torque, delta, friction excess, min height',abs(applied).max(),
           abs(np.diff(cmd,axis=0)).max(),(abs(grf[:,:,0])-.4*grf[:,:,1]).max(),pos[:,1].min())
@@ -167,6 +184,63 @@ def generate(m, cycles, hold, path):
                         ref_com=com,ref_feet=feet,ref_contact=contact,applied=applied,grf=grf,support_torque=support,
                         time=np.arange(len(q))*.002,physics_time=np.arange(len(grf))*.0005)
     return pos,vel,cmd
+
+
+def package_trajectory(m, commands):
+    """Publish bounded QP commands in the phase files of both reference ZIPs."""
+    source = ROOT/'SLIP_base_traj'
+    local_zip = ROOT/'SLIP_base_traj.zip'
+    ros_zip = ROOT.parents[1]/'src/reference/SLIP_base_traj.zip'
+    manifest = json.loads((source/'manifest.json').read_text())
+    manifest['motor_torque_source'] = 'TN-bounded integrated QP command at 500 Hz'
+
+    start_count = len(load(m, 'startup')[0])
+    steady_count = len(load(m, 'steady')[0])
+    if len(commands) < start_count+steady_count:
+        raise ValueError('at least one steady cycle is required to package the trajectory')
+
+    with tempfile.NamedTemporaryFile(dir=ROOT, suffix='.zip', delete=False) as temporary:
+        temporary_path = temporary.name
+    try:
+        with ZipFile(temporary_path, 'w', compression=ZIP_DEFLATED) as archive:
+            for path in sorted(source.rglob('*')):
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(source)
+                member = 'SLIP_base_traj/'+relative.as_posix()
+                if path.name == 'manifest.json':
+                    content = (json.dumps(manifest, indent=2, ensure_ascii=False)+'\n').encode()
+                elif path.suffix == '.npz' and path.stem in (
+                        'left_stance', 'left_swing', 'right_stance', 'right_swing'):
+                    segment, filename = relative.parts
+                    offset = 0 if segment == 'startup' else start_count
+                    leg = 0 if filename.startswith('left_') else 1
+                    key = ('LeftLeg/' if leg == 0 else 'RightLeg/')+'Motor/torque'
+                    with np.load(path, allow_pickle=False) as original:
+                        fields = {name: original[name] for name in original.files}
+                    indices = fields['Timing/sample_index']
+                    fields[key] = commands[offset+indices, 2*leg:2*leg+2].copy()
+                    buffer = BytesIO()
+                    np.savez_compressed(buffer, **fields)
+                    content = buffer.getvalue()
+                else:
+                    content = path.read_bytes()
+                archive.writestr(member, content)
+        os.replace(temporary_path, local_zip)
+    finally:
+        if os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+
+    ros_zip.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=ros_zip.parent, suffix='.zip', delete=False) as temporary:
+        ros_temporary = temporary.name
+    try:
+        shutil.copyfile(local_zip, ros_temporary)
+        os.replace(ros_temporary, ros_zip)
+    finally:
+        if os.path.exists(ros_temporary):
+            os.unlink(ros_temporary)
+    print('Updated reference ZIPs:', local_zip, ros_zip)
 
 
 if __name__=='__main__':
@@ -207,4 +281,5 @@ if __name__=='__main__':
         print('max qpos difference',np.max(abs(replay-q)))
         np.testing.assert_allclose(replay,q,atol=1e-9)
         raise SystemExit
-    generate(m,args.cycles,args.hold,path)
+    _, _, commands = generate(m,args.cycles,args.hold,path)
+    package_trajectory(m, commands)

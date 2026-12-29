@@ -1,6 +1,6 @@
 # SLIPからトルク駆動の全身運動生成
 
-SLIP軌道の全身トルク追従計算とMuJoCoでの物理積分は `torque.py` を使う。
+SLIP軌道の全身トルク追従計算とMuJoCoでの物理積分は `torque.py` を使う。通常の生成では、TN制約付きQPの指令を脚・相別の `Motor/torque` に入れた `SLIP_base_traj.zip` と `../../src/reference/SLIP_base_traj.zip` も更新する。
 
 - 全身運動を生成する。
   ```bash

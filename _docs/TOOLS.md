@@ -1,4 +1,4 @@
-# ROS2
+# ROS2 環境チェック
 
 - ROS2シミュレーションを起動する。
   ```bash
@@ -9,6 +9,17 @@
   ```bash
   ros2 launch ./launch/CPG-RL.launch.py
   ```
+
+# ROS2 追従制御
+
+- 追従制御再生(複数モード)
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=mode
+  ```
+  mode
+  direct...トルク再生
+  position_pd...従来のトルク追従+位置pd
+  wbc...Whole-body control
 
 # SLIP
 
@@ -22,7 +33,7 @@
   MPLBACKEND=Agg /usr/bin/python3 SLIP_test/main.py --export
   ```
 
-- トルクQPで全身運動を生成する。
+- トルクQPで全身運動を生成し、2か所の参照ZIPを更新する。
   ```bash
   /usr/bin/python3 SLIP_test/multi-body/torque.py
   ```
@@ -48,19 +59,3 @@
   /usr/bin/python3 SLIP_test/multi-body/torque.py graph
   ```
 
-# ROS2 参照軌道
-
-- ZIPの参照トルクを直接再生する。
-  ```bash
-  ros2 launch ./launch/tracking_ctrl.launch.py mode:=direct
-  ```
-
-- 参照トルクと関節角度PDで軌道を追従する。
-  ```bash
-  ros2 launch ./launch/tracking_ctrl.launch.py mode:=position_pd
-  ```
-
-- 全身QPで参照軌道を追従する。
-  ```bash
-  ros2 launch ./launch/tracking_ctrl.launch.py mode:=wbc
-  ```

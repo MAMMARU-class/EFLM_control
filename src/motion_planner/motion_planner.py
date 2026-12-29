@@ -24,32 +24,48 @@ class MotionPlanner:
         self.startup = {key:value[:self.startup_size] for key,value in plan.items()}
         self.steady = {key:value[self.startup_size:] for key,value in plan.items()}
         self.period = len(self.steady['tau'])
-        self.segment = -1
+        # Publish consecutive startup steps once, then loop the steady steps.
+        self.boundaries = []
+        for offset, part in ((0, self.startup), (self.startup_size, self.steady)):
+            contact = part['contact'].astype(bool)
+            landings = np.flatnonzero(np.any(contact[1:] & ~contact[:-1], axis=1)) + 1
+            self.boundaries.extend([offset, *(offset + landings)])
+        self.boundaries.append(self.startup_size + self.period)
+        self.end_sample = 0
         self.pub = node.create_publisher(UInt8MultiArray,'motion_plan',qos)
-        self.publish()
+        self.publish(0)
         node.create_subscription(Float64MultiArray,'ground_truth/control_state',self.update,1)
 
-    def publish(self):
-        start = 0 if self.segment < 0 else self.startup_size+self.segment*self.period
-        plan = dict(self.startup if self.segment < 0 else self.steady)
-        if self.segment >= 0:
+    def publish(self, start):
+        cycle, local = divmod(start-self.startup_size, self.period)
+        if start < self.startup_size:
+            cycle, local = -1, start
+            source = self.startup
+            index = local
+        else:
+            if self.cycles and cycle >= self.cycles:
+                return
+            source = self.steady
+            index = self.startup_size + local
+        stop = self.boundaries[np.searchsorted(self.boundaries, index, side='right')]
+        self.end_sample = start + stop - index
+        plan = {key: value[local:local+stop-index] for key,value in source.items()}
+        if cycle > 0:
             for key in ('body','com','foot'):
-                plan[key] = plan[key]+[self.segment*self.stride,0]
+                plan[key] = plan[key]+[cycle*self.stride,0]
         plan['_start_sample'] = np.array(start)
         buffer = BytesIO()
         np.savez_compressed(buffer,**plan)
         message = UInt8MultiArray()
         message.data = array('B',buffer.getvalue())
         self.pub.publish(message)
-        print('plan', 'startup' if self.segment < 0 else f'steady cycle {self.segment+1}',
+        print('plan', 'startup' if cycle < 0 else f'steady cycle {cycle+1}',
               'start',start,flush=True)
 
     def update(self,msg):
         sample = round(msg.data[0]*500)
-        segment = -1 if sample < self.startup_size else (sample-self.startup_size)//self.period
-        if segment != self.segment and (not self.cycles or segment < self.cycles):
-            self.segment = segment
-            self.publish()
+        if sample == self.end_sample:
+            self.publish(sample)
         current = next_phase(self.phase,np.asarray(msg.data)[[27,30]])
         if current != self.phase:
             self.phase = current
