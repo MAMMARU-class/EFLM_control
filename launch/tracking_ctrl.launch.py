@@ -17,8 +17,8 @@ def start(context):
     def arg(name):
         return LaunchConfiguration(name).perform(context)
     cycles = int(arg('cycles'))
-    if cycles < 0 or arg('mode') not in ('direct','position_pd','wbc'):
-        raise ValueError('cycles >= 0 and mode direct, position_pd or wbc required')
+    if cycles < 0 or arg('mode') not in ('direct','position_pd','qp'):
+        raise ValueError('cycles >= 0 and mode direct, position_pd or qp required')
     plan = read_plan(arg('reference'),max(1,cycles))
     q,v = initial(plan)
     cfg = root/'src/eflm_simulation/config'
@@ -26,13 +26,14 @@ def start(context):
     params.update(reference_sync=True,reference_samples=len(plan['tau']) if cycles else 0,reference_q=q,
                   reference_v=v,enable_viewer=arg('viewer').lower()=='true')
     nodes = []
-    for name, arguments in [('motion_planner', [arg('reference'), str(cycles)]),
-                            ('whole_body_controller', [arg('mode')])]:
-        if arg(name).lower() == 'true':
-            nodes.append(ExecuteProcess(
-                cmd=['/usr/bin/python3', str(root/'src'/name/(name+'.py')), *arguments],
-                name=name, output='screen', on_exit=Shutdown(),
-                additional_env={'OPENBLAS_NUM_THREADS':'1','PYTHONUNBUFFERED':'1'}))
+    if arg('motion_planner').lower() == 'true':
+        nodes.append(ExecuteProcess(
+            cmd=['/usr/bin/python3', str(planner_folder/'motion_planner.py'),
+                 arg('reference'), str(cycles)], name='motion_planner', output='screen',
+            on_exit=Shutdown(), additional_env={'OPENBLAS_NUM_THREADS':'1','PYTHONUNBUFFERED':'1'}))
+    if arg('whole_body_controller').lower() == 'true':
+        nodes.append(Node(package='whole_body_controller', executable='whole_body_controller',
+                          parameters=[{'mode': arg('mode')}], output='screen', on_exit=Shutdown()))
     nodes.append(Node(package='eflm_simulation',executable='mujoco_interface',
                       parameters=[str(cfg/'ak60_6_v11_kv80.yaml'),params],output='screen',
                       on_exit=Shutdown()))

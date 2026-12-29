@@ -1,11 +1,10 @@
 import sys
 from io import BytesIO
 import numpy as np
-from std_msgs.msg import Float64MultiArray, UInt8MultiArray
+from std_msgs.msg import Float64MultiArray
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from eflm_control_common.shared import run, qos, next_phase
-from array import array
 from zipfile import ZipFile
 from trajectory import read_plan
 
@@ -32,7 +31,7 @@ class MotionPlanner:
             self.boundaries.extend([offset, *(offset + landings)])
         self.boundaries.append(self.startup_size + self.period)
         self.end_sample = 0
-        self.pub = node.create_publisher(UInt8MultiArray,'motion_plan',qos)
+        self.pub = node.create_publisher(Float64MultiArray,'motion_plan',qos)
         self.publish(0)
         node.create_subscription(Float64MultiArray,'ground_truth/control_state',self.update,1)
 
@@ -53,11 +52,17 @@ class MotionPlanner:
         if cycle > 0:
             for key in ('body','com','foot'):
                 plan[key] = plan[key]+[cycle*self.stride,0]
-        plan['_start_sample'] = np.array(start)
-        buffer = BytesIO()
-        np.savez_compressed(buffer,**plan)
-        message = UInt8MultiArray()
-        message.data = array('B',buffer.getvalue())
+        # Header: absolute first sample. Rows: seven four-vectors and next landing leg.
+        future = np.vstack((source['contact'][local:], self.steady['contact']))
+        landing = np.flatnonzero(future.any(axis=1))
+        if not len(landing):
+            raise ValueError('missing landing in motion plan')
+        n = len(plan['tau'])
+        next_leg = future[landing[np.searchsorted(landing, np.arange(n))]].argmax(axis=1)
+        rows = np.column_stack([plan[key][:,:,:2].reshape(n,4)
+                                for key in ('tau','q','dq','foot','vel','acc','force')] + [next_leg])
+        message = Float64MultiArray()
+        message.data = [float(start)] + rows.ravel().tolist()
         self.pub.publish(message)
         print('plan', 'startup' if cycle < 0 else f'steady cycle {cycle+1}',
               'start',start,flush=True)

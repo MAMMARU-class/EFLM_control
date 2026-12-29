@@ -19,7 +19,7 @@
   mode
   direct...トルク再生
   position_pd...従来のトルク追従+位置pd
-  wbc...Whole-body control
+  qp...Whole-body QP control
 
 # SLIP
 
