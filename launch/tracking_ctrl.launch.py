@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 import yaml
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, Shutdown
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -27,10 +27,11 @@ def start(context):
                   reference_v=v,enable_viewer=arg('viewer').lower()=='true')
     nodes = []
     if arg('motion_planner').lower() == 'true':
-        nodes.append(ExecuteProcess(
-            cmd=['/usr/bin/python3', str(planner_folder/'motion_planner.py'),
-                 arg('reference'), str(cycles)], name='motion_planner', output='screen',
-            on_exit=Shutdown(), additional_env={'OPENBLAS_NUM_THREADS':'1','PYTHONUNBUFFERED':'1'}))
+        nodes.append(Node(package='motion_planner', executable='motion_planner',
+                          parameters=[{'reference': arg('reference'),
+                                       'mpc': arg('mpc').lower() == 'true',
+                                       'mpc_hz': float(arg('mpc_hz'))}],
+                          output='screen', on_exit=Shutdown()))
     if arg('whole_body_controller').lower() == 'true':
         nodes.append(Node(package='whole_body_controller', executable='whole_body_controller',
                           parameters=[{'mode': arg('mode')}], output='screen', on_exit=Shutdown()))
@@ -41,6 +42,6 @@ def start(context):
 
 
 def generate_launch_description():
-    options = dict(reference=str(folder/'SLIP_base_traj.zip'),cycles='0',mode='direct',viewer='true',
+    options = dict(reference=str(folder/'SLIP_base_traj.zip'),cycles='0',mode='direct',viewer='true', mpc='false', mpc_hz='50.0',
                    motion_planner='true',whole_body_controller='true')
     return LaunchDescription([DeclareLaunchArgument(k,default_value=v) for k,v in options.items()]+[OpaqueFunction(function=start)])

@@ -12,6 +12,11 @@
 
 # ROS2 追従制御
 
+- 立脚MPCと遊脚再計画を有効にしてQP制御を起動する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=true
+  ```
+
 - 追従制御再生(複数モード)
   ```bash
   ros2 launch ./launch/tracking_ctrl.launch.py mode:=mode

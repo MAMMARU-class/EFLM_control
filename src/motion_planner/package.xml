@@ -1,0 +1,9 @@
+<package format="3">
+<name>motion_planner</name><version>0.1.0</version>
+<description>EFLM stance MPC</description>
+<maintainer email="hibiki@localhost.local">hibiki</maintainer>
+<license>Proprietary</license>
+<buildtool_depend>ament_cmake</buildtool_depend>
+<depend>rclcpp</depend><depend>std_msgs</depend><depend>libzip-dev</depend><depend>eigen</depend>
+<export><build_type>ament_cmake</build_type></export>
+</package>
