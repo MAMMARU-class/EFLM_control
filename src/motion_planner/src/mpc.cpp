@@ -1,4 +1,5 @@
 #include "motion_planner/plan.hpp"
+#include <qpOASES.hpp>
 using namespace Eigen;
 namespace {
 constexpr double mass = robotMass;
@@ -87,204 +88,298 @@ Basis spline(double u) {
     }
   return b;
 }
-// Last control fixed at zero. Integrate cubic basis by composite Simpson.
+// Last control fixed at zero.
 MatrixXd forceMap(double u) {
   MatrixXd B = MatrixXd::Zero(2, nvar);
   B.block(0, 0, 1, 7) = B.block(1, 7, 1, 7) = spline(u).head<7>();
   return B;
 }
-struct Problem {
-  MatrixXd H = MatrixXd::Identity(nvar, nvar) * 1e-5;
-  VectorXd f = VectorXd::Zero(nvar);
-  std::vector<RowVectorXd> constraints;
-  std::vector<double> lower, upper;
-  void cost(MatrixXd A, VectorXd b, double w) {
-    H.noalias() += w * A.transpose() * A;
-    f.noalias() += w * A.transpose() * b;
-  }
-  void bound(RowVectorXd a, double lo, double hi) {
-    double scale = std::max(1e-9, a.norm());
-    constraints.push_back(a / scale);
-    lower.push_back(lo / scale);
-    upper.push_back(hi / scale);
-  }
-  VectorXd solve() {
-    int n = lower.size();
-    MatrixXd A(n, nvar);
-    for (int i = 0; i < n; i++)
-      A.row(i) = constraints[i];
-    Map<VectorXd> l(lower.data(), n), u(upper.data(), n);
-    VectorXd dual = VectorXd::Zero(n), z = A * H.ldlt().solve(f), x;
-    constexpr double rho = .00005;
-    auto factor = (H + rho * A.transpose() * A).ldlt();
-    for (int j = 0; j < 180; j++) {
-      x = factor.solve(f + rho * A.transpose() * (z - dual));
-      VectorXd y = A * x;
-      VectorXd old = z;
-      z = (y + dual).cwiseMax(l).cwiseMin(u);
-      dual += y - z;
-      if ((y - z).lpNorm<Infinity>() < 1e-4 &&
-          (z - old).lpNorm<Infinity>() < .002)
-        break;
-    }
-    return x;
-  }
+using Map2 = Matrix<double, 2, 14>;
+using Coeff = Matrix<double, 14, 1>;
+struct BasisPoint {
+  Map2 F, I, P;
 };
-struct Knot {
-  Input x;
-  MatrixXd D;
+struct Grid {
+  std::vector<BasisPoint> points;
+  MatrixXd fit;
 };
-} // namespace
-Result optimize(Plan ref, int side, Robot state, int flight, V previous) {
-  int n = ref.size() - 1;
-  Problem qp;
-  MatrixXd eye = MatrixXd::Identity(nvar, nvar);
-  for (int i = 0; i < 7; i++) {
-    qp.bound(eye.row(i + 7), 0, 1e5);
-    for (double sign : {-1., 1.})
-      qp.bound(sign * eye.row(i) - .4 * eye.row(i + 7), -1e5, 0);
-  }
-  MatrixXd P = MatrixXd::Zero(2, nvar), W = P, F = forceMap(0);
-  V p = state.com.p, v = state.com.v, gravity(0, -9.81);
-  qp.cost(F, previous, .02);
-  std::vector<Knot> knots;
-  MatrixXd lastQ;
-  V lastOffset;
-  int last = 0;
+std::vector<Grid> grids;
+Grid buildGrid(int n) {
+  Grid grid;
+  MatrixXd samples(n + 1, 7);
   for (int i = 0; i <= n; i++) {
-    if (i) {
-      auto mid = forceMap((i - .5) / n), next = forceMap(double(i) / n);
-      P += dt * W + dt * dt / (6 * mass) * (F + 2 * mid);
-      W += dt / (6 * mass) * (F + 4 * mid + next);
-      F = next;
-      p += dt * v + .5 * dt * dt * gravity;
-      v += dt * gravity;
-    }
-    auto &r = ref[i];
-    auto &leg = r.leg[side];
-    qp.cost(P, r.com - p, 10. / n);
-    qp.cost(W, r.v - v, 1. / n);
-    qp.cost(F, leg.force, .00006 / n);
-    if (i == n) {
-      double t = flight * dt;
-      qp.cost(P, r.com - p, 100);
-      qp.cost(W, r.v - v, 3);
-      qp.cost(P + t * W, r.com - p + t * (r.v - v), 200);
-    }
-    V y = state.feet[side].p - r.body + r.com - p;
-    Input x;
-    x << leg.foot - r.body, leg.force, leg.q[1] + knee0, std::max(0., leg.ds);
-    MatrixXd D = MatrixXd::Zero(6, nvar);
-    D.topRows(2) = -P;
-    D.middleRows(2, 2) = F;
-    Matrix<double, 5, 6> J;
-    for (int j = 0; j < 6; j++) {
-      Input h = Input::Unit(j) * 1e-6;
-      J.col(j) = (geometry(x + h) - geometry(x - h)) / 2e-6;
-    }
-    if (!J.allFinite())
-      return {};
-    Output o = geometry(x);
-    Input delta = Input::Zero();
-    delta.head<2>() = y - x.head<2>();
-    delta.segment<2>(2) = -leg.force;
-    // Schur elimination of local knee and spring increments.
-    Matrix2d L = J.topRightCorner<2, 2>();
-    if (std::abs(L.determinant()) < 1e-5)
-      return {};
-    D.bottomRows(2) = -L.inverse() * J.topLeftCorner<2, 4>() * D.topRows(4);
-    delta.tail<2>() = -L.inverse() *
-                      (o.head<2>() + J.topLeftCorner<2, 4>() * delta.head<4>());
-    x += delta;
-    knots.push_back({x, D});
-    if (i != n && i != 0 && i * 15 / n == (i - 1) * 15 / n)
-      continue;
-    MatrixXd A = J * D;
-    Output b = o + J * delta;
-    MatrixXd Q(2, nvar);
-    Q << A.row(2), D.row(4);
-    V offset(b[2], x[4] - knee0);
-    qp.bound(D.row(5), -.0002 - x[5], .012 - x[5]);
-    if (!i) {
-      qp.cost(Q, state.q[side].head<2>() - offset, 1);
-      qp.cost(D.row(5), VectorXd::Constant(1, state.ds[side] - x[5]), 2000);
-    }
-    for (int j = 0; j < 2; j++) {
-      qp.bound(Q.row(j),
-               std::max(j ? -.942478 : -.959931, leg.q[j] - .35) - offset[j],
-               std::min(j ? 1.29154 : .785398, leg.q[j] + .35) - offset[j]);
-      qp.bound(F.row(j), leg.force[j] - 75, leg.force[j] + 75);
-      qp.bound(A.row(3 + j), -9 - b[3 + j], 9 - b[3 + j]);
-      if (i) {
-        double h = (i - last) * dt;
-        RowVectorXd speed = (Q.row(j) - lastQ.row(j)) / h;
-        double w = (offset[j] - lastOffset[j]) / h;
-        qp.bound(speed, -29.845 - w, 29.845 - w);
-        double slope = 9. / 130 * 30 / M_PI;
-        qp.bound(A.row(3 + j) + slope * speed,
-                 -285 * 9. / 130 - b[3 + j] - slope * w,
-                 285 * 9. / 130 - b[3 + j] - slope * w);
+    double u = double(i) / n;
+    BasisPoint b{forceMap(u), Map2::Zero(), Map2::Zero()};
+    // Three-point Gauss integration on each knot span is exact through degree
+    // five.
+    for (int j = 0; j < 5 && .2 * j < u; j++) {
+      double half = (std::min(u, .2 * (j + 1)) - .2 * j) / 2;
+      for (int k = -1; k <= 1; k++) {
+        double t = .2 * j + half * (1 + k * sqrt(.6));
+        Map2 value = forceMap(t) * (half * (k ? 5. : 8.) / 9);
+        b.I += value;
+        b.P += (u - t) * value;
       }
     }
-    last = i;
-    lastQ = Q;
-    lastOffset = offset;
+    samples.row(i) = b.F.row(0).head<7>();
+    grid.points.push_back(b);
   }
-  VectorXd c = qp.solve();
-  if (!c.allFinite())
-    return {};
-  for (int j = 0; j < 7; j++) {
-    c[j + 7] = std::max(0., c[j + 7]);
-    c[j] = std::clamp(c[j], -.4 * c[j + 7], .4 * c[j + 7]);
+  grid.fit = (samples.transpose() * samples + 1e-9 * MatrixXd::Identity(7, 7))
+                 .ldlt()
+                 .solve(samples.transpose());
+  return grid;
+}
+void linearize(Sample &r, Leg &l) {
+  Input x;
+  x << l.foot - r.body, l.force, l.q[1] + knee0, std::max(0., l.ds);
+  Output o = geometry(x);
+  Matrix<double, 5, 6> J;
+  for (int j = 0; j < 6; j++) {
+    Input h = Input::Unit(j) * 1e-6;
+    J.col(j) = (geometry(x + h) - geometry(x - h)) / 2e-6;
   }
+  if (!l.contact || o[1] - 17430 * x[5] >= 0) {
+    J.row(1) = Input::Unit(5).transpose();
+    o[1] = x[5];
+  }
+  auto L = J.topRightCorner<2, 2>().fullPivLu();
+  if (!J.allFinite() || !L.isInvertible())
+    throw std::runtime_error("singular reference");
+  Matrix<double, 6, 5> delta = Matrix<double, 6, 5>::Zero();
+  delta.topLeftCorner<4, 4>().setIdentity();
+  delta.topRightCorner<4, 1>() = -x.head<4>();
+  delta.bottomRows(2) = -L.solve(J.topLeftCorner<2, 4>() * delta.topRows<4>());
+  delta.bottomRightCorner<2, 1>() -= L.solve(o.head<2>());
+  l.affine.row(0) = J.row(2) * delta;
+  l.affine.middleRows(1, 2) = delta.bottomRows(2);
+  l.affine.bottomRows(2) = J.bottomRows(2) * delta;
+  l.affine.col(4) += Output(o[2], l.q[1], x[5], o[3], o[4]);
+}
+using Row = Matrix<double, 1, 14>;
+struct Problem {
+  Matrix<double, 14, 14> H = Matrix<double, 14, 14>::Identity() * 1e-10;
+  Coeff g = Coeff::Zero();
+  Matrix<double, Dynamic, 14, RowMajor> A;
+  VectorXd lo, hi;
+  int count = 0, eq = 0;
+  explicit Problem(int n) : A(32 + 12 * n, 14), lo(A.rows()), hi(A.rows()) {}
+  void scalarCost(const Row &a, double target, double weight) {
+    H.noalias() += weight * a.transpose() * a;
+    g.noalias() -= weight * target * a.transpose();
+  }
+  void cost(const Map2 &a, V b, double w) {
+    H.noalias() += w * a.transpose() * a;
+    g.noalias() -= w * a.transpose() * b;
+  }
+  void bound(Row a, double l, double u) {
+    A.row(count) = a;
+    lo[count] = l;
+    hi[count++] = u;
+  }
+  void equal(Map2 a, V b) {
+    for (int j = 0; j < 2; j++)
+      bound(a.row(j), b[j], b[j]);
+    eq = count;
+  }
+  bool solve(Coeff &x, Result &r, int iterations, bool warm) {
+    using namespace qpOASES;
+    auto begin = Clock::now();
+    QProblem solver(14, count);
+    // Reject impossible constant rows before factorisation.
+    for (int i = 0; i < count; i++)
+      if (lo[i] > hi[i] ||
+          (A.row(i).squaredNorm() < 1e-24 && (lo[i] > 1e-9 || hi[i] < -1e-9))) {
+        r.status = "infeasible_bounds";
+        r.solve = micros(begin);
+        return false;
+      }
+    Options opts;
+    opts.setToDefault();
+    opts.printLevel = PL_NONE;
+    opts.enableEqualities = BT_TRUE;
+    opts.enableRegularisation = BT_FALSE;
+    solver.setOptions(opts);
+    Constraints initial(count);
+    initial.setupAllInactive();
+    auto code =
+        solver.init(H.data(), g.data(), A.data(), nullptr, nullptr, lo.data(),
+                    hi.data(), iterations, nullptr, warm ? x.data() : nullptr,
+                    nullptr, nullptr, &initial);
+    r.solve = micros(begin);
+    if (code != SUCCESSFUL_RETURN ||
+        solver.getPrimalSolution(x.data()) != SUCCESSFUL_RETURN) {
+      r.status = solver.isInfeasible() ? "infeasible"
+                 : code == RET_MAX_NWSR_REACHED
+                     ? "iterations"
+                     : "solver_" + std::to_string(code);
+      return false;
+    }
+    VectorXd y = A.topRows(count) * x;
+    r.eq = eq ? (y.head(eq) - lo.head(eq)).lpNorm<Infinity>() : 0;
+    r.violation =
+        std::max({0., (y - hi.head(count)).tail(count - eq).maxCoeff(),
+                  (lo.head(count) - y).tail(count - eq).maxCoeff()});
+    if (!x.allFinite() || !y.allFinite() || r.eq > 1e-5 || r.violation > 1e-5) {
+      r.status = "residual";
+      return false;
+    }
+    return true;
+  }
+};
+} // namespace
+void prepare(Reference &r) {
+  int longest = 0;
+  for (auto plan : {&r.start, &r.steady}) {
+    int run[2] = {};
+    for (auto &s : *plan)
+      for (int i = 0; i < 2; i++) {
+        auto &l = s.leg[i];
+        linearize(s, l);
+        run[i] = l.contact ? run[i] + 1 : 0;
+        longest = std::max(longest, run[i]);
+      }
+  }
+  grids.resize(2 * longest + 1);
+  for (int n = 4; n < int(grids.size()); n++)
+    grids[n] = buildGrid(n);
+}
+Result optimize(Plan ref, int side, Robot state, int flight, Point touchdown,
+                const Plan &previous, Settings settings) {
+  auto begin = Clock::now();
   Result result;
+  int n = int(ref.size()) - 1;
+  if (n < 4 || n >= int(grids.size()))
+    return result;
+  const Grid &grid = grids[n];
+  double T = n * dt;
+  Problem qp(n + 1);
+  const auto &last = grid.points.back();
+  if (settings.periodic) {
+    double ix = 0;
+    for (int k = 0; k < n; k++)
+      ix += .5 * dt *
+            (ref[k].leg[side].force.x() + ref[k + 1].leg[side].force.x());
+    const double air = flight * dt, duration = T + air;
+    // Integral of (duration-t) Fz combines stance displacement and flight
+    // drift.
+    Row iz = T * last.I.row(1) / mass;
+    qp.scalarCost(T * last.I.row(0), ix, settings.ix);
+    qp.scalarCost(iz, touchdown.v.y() - state.com.v.y() + 9.81 * duration,
+                  settings.vz);
+    qp.scalarCost(T * T / mass * last.P.row(1) + air * iz,
+                  touchdown.p.y() - state.com.p.y() -
+                      duration * state.com.v.y() + 4.905 * duration * duration,
+                  settings.height);
+  } else {
+    V impulse =
+        mass * (touchdown.v - state.com.v + V(0, 9.81 * (T + flight * dt)));
+    // Every feasible force spline also satisfies the integrated friction cone.
+    if (impulse.y() < 0 || std::abs(impulse.x()) > .4 * impulse.y() + 1e-8) {
+      result.status = "impulse_infeasible";
+      result.build = micros(begin);
+      return result;
+    }
+    qp.equal(T * grid.points.back().I, impulse);
+  }
+  Coeff c = Coeff::Zero();
+  if (!previous.empty()) {
+    qp.equal(grid.points.front().F, previous.front().leg[side].force);
+    MatrixXd old = MatrixXd::Zero(n + 1, 2);
+    for (int i = 0; i < n; i++)
+      old.row(i) = previous[i].leg[side].force.transpose();
+    for (int j = 0; j < 2; j++)
+      c.segment<7>(7 * j) = grid.fit * old.col(j);
+  }
+  for (int i = 0; i < 7; i++) {
+    qp.bound(Row::Unit(7 + i), 0, 1e10);
+    for (double sign : {-1., 1.})
+      qp.bound(sign * Row::Unit(i) - .4 * Row::Unit(i + 7), -1e10, 0);
+  }
+  using Affine = Matrix<double, 5, 15>;
+  std::vector<Affine> maps(n + 1);
   for (int i = 0; i <= n; i++) {
-    Input x = knots[i].x + knots[i].D * c;
-    x[5] = std::max(0., x[5]);
-    // Correct the eliminated coordinates once before the nonlinear acceptance
-    // check.
-    Output o = geometry(x);
-    Matrix2d jac;
-    for (int j = 0; j < 2; j++) {
-      Input step = Input::Unit(4 + j) * 1e-6;
-      jac.col(j) = (geometry(x + step) - geometry(x - step)).head<2>() / 2e-6;
+    auto &r = ref[i];
+    auto &l = r.leg[side];
+    auto &b = grid.points[i];
+    double t = i * dt, w = (i == 0 || i == n ? .5 : 1.) / n;
+    V p = state.com.p + t * state.com.v - V(0, 4.905 * t * t);
+    Map2 P = T * T / mass * b.P;
+    if (settings.periodic) {
+      qp.scalarCost(P.row(0),
+                    (r.com.x() - l.foot.x()) - (p.x() - state.feet[side].p.x()),
+                    w * settings.weight);
+      qp.scalarCost(P.row(1), r.com.y() - p.y(), w * settings.wz);
+      qp.scalarCost(b.F.row(0), l.force.x(), w * settings.fx);
+      qp.scalarCost(b.F.row(1), l.force.y(), w * settings.fz);
+    } else {
+      qp.cost(P, r.com - p, w * settings.weight);
+      qp.cost(b.F, l.force, w);
     }
-    if (!jac.allFinite() || std::abs(jac.determinant()) < 1e-5)
-      return {};
-    x.tail<2>() -= jac.inverse() * o.head<2>();
-    x[5] = std::max(0., x[5]);
-    o = geometry(x);
-    if (x[5] == 0 && o[1] > 0 && o[1] <= 3.4)
-      o[1] = 0;
-    if ((x.segment<2>(2) - ref[i].leg[side].force).cwiseAbs().maxCoeff() >
-        75.01)
-      return {};
-    if (!o.allFinite() || std::abs(o[0]) > .003 || std::abs(o[1]) > 10 ||
-        x[5] > .012)
-      return {};
-    result.residual = std::max(result.residual, std::abs(o[1]));
-    Leg &l = ref[i].leg[side];
-    if ((l.q - V(o[2], x[4] - knee0)).cwiseAbs().maxCoeff() > .35)
-      return {};
-    l.q = V(o[2], x[4] - knee0);
-    l.force = x.segment<2>(2);
-    l.tau = o.tail<2>();
-
-    if (l.q.x() < -.959931 || l.q.x() > .785398 || l.q.y() < -.942478 ||
-        l.q.y() > 1.29154)
-      return {};
+    auto &m = maps[i];
+    m.leftCols<14>().noalias() =
+        l.affine.middleCols<2>(2) * b.F - l.affine.leftCols<2>() * P;
+    m.col(14) = l.affine.col(4) + l.affine.leftCols<2>() *
+                                      (state.feet[side].p - r.body + r.com - p);
+    auto bounded = [&](Matrix<double, 1, 15> row, double low, double high) {
+      qp.bound(row.head<14>(), low - row[14], high - row[14]);
+    };
+    bounded(m.row(2), 0, .012);
+    for (int j = 0; j < 2; j++) {
+      double low = j ? -.942478 : -.959931, high = j ? 1.29154 : .785398;
+      if (settings.angle > 0) {
+        low = std::max(low, l.q[j] - settings.angle);
+        high = std::min(high, l.q[j] + settings.angle);
+      }
+      bounded(m.row(j), low, high);
+      if (settings.force > 0)
+        qp.bound(b.F.row(j), l.force[j] - settings.force,
+                 l.force[j] + settings.force);
+      bounded(m.row(3 + j), -9, 9);
+      if (i) {
+        auto speed = ((m.row(j) - maps[i - 1].row(j)) / dt).eval();
+        bounded(speed, -285 * M_PI / 30, 285 * M_PI / 30);
+        bounded(maps[i - 1].row(3 + j) + (9. / 130 * 30 / M_PI) * speed,
+                -285 * 9. / 130, 285 * 9. / 130);
+      }
+    }
   }
-  for (int i = 0; i < n; i++) {
+  result.build = micros(begin);
+  if (!qp.solve(c, result, settings.iterations, !previous.empty()))
+    return result;
+  begin = Clock::now();
+  for (int i = 0; i <= n; i++) {
     auto &l = ref[i].leg[side];
-    l.dq = (ref[i + 1].leg[side].q - l.q) / dt;
-    for (int j = 0; j < 2; j++) {
-      double rpm = l.dq[j] * 30 / M_PI;
-      if (std::abs(rpm) > 285 || std::abs(l.tau[j]) > 9 ||
-          std::abs(l.tau[j] + rpm * 9 / 130) > 285 * 9. / 130)
-        return {};
-    }
+    Output y = maps[i].leftCols<14>() * c + maps[i].col(14);
+    if (!y.allFinite())
+      return result;
+    l.q = y.head<2>();
+    l.ds = y[2];
+    l.tau = y.tail<2>();
+    l.force = grid.points[i].F * c;
+    ref[i].body -= ref[i].com;
+    ref[i].com = state.com.p + i * dt * state.com.v -
+                 V(0, 4.905 * i * i * dt * dt) +
+                 T * T / mass * grid.points[i].P * c;
+    ref[i].body += ref[i].com;
+    if (i)
+      ref[i - 1].leg[side].dq = (l.q - ref[i - 1].leg[side].q) / dt;
   }
+  result.restore = micros(begin);
+  result.status = "solved";
   ref.pop_back();
   result.rows = std::move(ref);
   return result;
+}
+V diagnostic(const Plan &rows, int i, V foot) {
+  V residual = V::Zero();
+  for (auto &r : rows) {
+    auto &l = r.leg[i];
+    Input x;
+    x << foot - r.body, l.force, l.q[1] + knee0, l.ds;
+    auto o = geometry(x);
+    if (!o.allFinite())
+      return V::Constant(INFINITY);
+    residual = residual.cwiseMax(o.head<2>().cwiseAbs());
+  }
+  return residual;
 }

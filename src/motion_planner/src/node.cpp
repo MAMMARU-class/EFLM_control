@@ -37,13 +37,87 @@ struct Phase {
   Swing swing;
 };
 class Planner : public rclcpp::Node {
+  Settings settings;
+  int phaseWindow;
   Reference ref;
+  std::vector<Result> history;
+  std::map<std::string, int> reasons;
+  V anchor;
+  V tdError = V::Zero();
+  int tdCount = 0;
+  struct Landing {
+    int sample;
+    double z, vz, vx;
+  };
+  std::vector<Landing> landings;
+  void report() {
+    for (const auto &td : landings)
+      RCLCPP_INFO(get_logger(), "TD error %d z %.6f vz %.6f vx %.6f", td.sample,
+                  td.z, td.vz, td.vx);
+    if (tdCount)
+      RCLCPP_INFO(get_logger(), "steady scheduled TD %d RMS z/vz %.6f %.6f",
+                  tdCount, sqrt(tdError.x() / tdCount),
+                  sqrt(tdError.y() / tdCount));
+    if (samples) {
+      V rms = (squaredError / samples).cwiseSqrt(),
+        forceRms = (forceError / samples).cwiseSqrt();
+      RCLCPP_INFO(get_logger(),
+                  "samples %ld CoM RMS x/z %.5f %.5f m GRF RMS %.3f %.3f N "
+                  "phase mismatch %.3f",
+                  samples, rms.x(), rms.y(), forceRms.x(), forceRms.y(),
+                  double(mismatch) / samples);
+    }
+    for (size_t j = 0; j < diagnostics.size(); j++) {
+      auto error =
+          diagnostic(diagnostics[j].first, sides[j], diagnostics[j].second);
+      closure = std::max(closure, error.x());
+      spring = std::max(spring, error.y());
+    }
+    RCLCPP_INFO(get_logger(), "nonlinear peak m %.6g N %.6g", closure, spring);
+    if (history.empty())
+      return;
+    auto summary = [&](const char *name, double Result::*field) {
+      std::vector<double> values;
+      double sum = 0;
+      for (auto &r : history) {
+        if ((field == &Result::eq || field == &Result::violation) &&
+            r.status != "solved" && r.status != "residual")
+          continue;
+        if ((field == &Result::restore || field == &Result::solve) &&
+            r.*field == 0)
+          continue;
+        values.push_back(r.*field);
+        sum += r.*field;
+      }
+      if (values.empty())
+        return;
+      std::sort(values.begin(), values.end());
+      RCLCPP_INFO(get_logger(), "%s mean/p95/p99/max %.6g %.6g %.6g %.6g", name,
+                  sum / values.size(),
+                  values[std::ceil(.95 * values.size()) - 1],
+                  values[std::ceil(.99 * values.size()) - 1], values.back());
+    };
+    summary("prediction_us", &Result::prediction);
+    summary("build_us", &Result::build);
+    summary("solver_us", &Result::solve);
+    summary("restore_us", &Result::restore);
+    summary("total_us", &Result::us);
+    summary("equality", &Result::eq);
+    summary("violation", &Result::violation);
+    for (auto &[name, count] : reasons)
+      RCLCPP_INFO(get_logger(), "%s %d", name.c_str(), count);
+  }
   bool enabled;
   int period, delay, limit;
   Phase phase[2];
   int last = -1, epoch = 0, lastSolve = -100, jobEpoch = 0, apply = 0,
       validFrom = 0;
   double maxUs = 0;
+  V squaredError = V::Zero(), forceError = V::Zero();
+  long samples = 0, mismatch = 0;
+  double closure = 0, spring = 0;
+  std::vector<std::pair<Plan, V>> diagnostics;
+  std::vector<int> sides;
   int accepted = 0, failed = 0, late = 0, consecutive = 0;
   Plan active;
   std::future<Result> job;
@@ -75,18 +149,30 @@ class Planner : public rclcpp::Node {
       s.swing.start = -1;
       if (t < s.off - 3)
         return;
-      int on = s.landing;
-      if (!on || std::abs(on - t) > 12) {
-        on = ref.transition(k, i, true) - s.offset;
-        if (on - t > 12)
-          on = t;
+      // Lock to the nearest scheduled rising edge, including late touchdown.
+      int on = ref.transition(k, i, true);
+      if (on == k) {
+        while (on > 0 && ref.at(on - 1).leg[i].contact)
+          --on;
+      } else if (on - k > 20) {
+        int back = k;
+        while (back > 0 && k - back < 60 && !ref.at(back).leg[i].contact)
+          --back;
+        if (!ref.at(back).leg[i].contact)
+          return;
+        on = back;
+        while (on > 0 && ref.at(on - 1).leg[i].contact)
+          --on;
       }
-      s.offset = std::clamp(s.offset + on - t, -std::min(t, 12), 12);
+      if (std::abs(on - k) > 60)
+        return;
+      // Limit accumulated contact timing drift against the reference clock.
+      s.offset = std::clamp(on - t, -phaseWindow, phaseWindow);
       auto r = ref.at(t + s.offset);
       s.shift = robot.feet[i].p.x() - r.leg[i].foot.x();
-      s.off = ref.transition(t + s.offset, i, false) - s.offset;
+      s.off = ref.transition(on, i, false) - s.offset;
     } else {
-      if (t < s.off - 6 || !s.off)
+      if (!s.off || t < s.off - 20)
         return;
       int from = std::max(t, s.off);
       s.landing = ref.transition(from + s.offset, i, true) - s.offset;
@@ -121,9 +207,13 @@ class Planner : public rclcpp::Node {
         job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       auto result = job.get();
       maxUs = std::max(maxUs, result.us);
-      if (jobEpoch != epoch)
+      std::string status = result.status;
+      if (jobEpoch != epoch || !x[27 + 3 * int(phase[1].down)] ||
+          x[30 - 3 * int(phase[1].down)]) {
         late++;
-      else if (t > apply) {
+        status = "phase_change";
+      } else if (t > apply || result.us > delay * 2000.) {
+        status = "deadline";
         late++;
         consecutive++;
       } else if (result.rows.empty()) {
@@ -131,10 +221,18 @@ class Planner : public rclcpp::Node {
         consecutive++;
       } else {
         active = std::move(result.rows);
+        if (diagnostics.size() < 512) {
+          diagnostics.emplace_back(active, anchor);
+          sides.push_back(phase[1].down);
+        }
         validFrom = apply;
         accepted++;
         consecutive = 0;
       }
+      reasons[status]++;
+      result.rows.clear();
+      if (history.size() < 10000)
+        history.push_back(result);
     }
     if (t % 250 == 0)
       RCLCPP_INFO(get_logger(),
@@ -154,6 +252,8 @@ class Planner : public rclcpp::Node {
     apply = t + delay;
     jobEpoch = epoch;
     lastSolve = t;
+    auto start = Clock::now();
+    anchor = robot.feet[i].p;
     V prev;
     for (int k = t; k < apply; k++) {
       prev = planned(k, i).force;
@@ -161,19 +261,35 @@ class Planner : public rclcpp::Node {
       robot.com.p += dt * robot.com.v + .5 * dt * dt * a;
       robot.com.v += dt * a;
     }
+    double prediction = micros(start);
+    Plan prior;
+    if (!active.empty() && apply >= validFrom &&
+        end == validFrom + int(active.size()))
+      prior.assign(active.begin() + apply - validFrom, active.end());
     Plan rows;
-    for (int k = apply; k <= end; k++)
-      rows.push_back(sample(k, i));
+    rows.reserve(end - apply + 1);
+    for (int k = apply; k <= end; k++) {
+      auto row = sample(k, i);
+      // Preserve hip-to-CoM offset, track world x even after touchdown
+      // alignment.
+      double dx = settings.periodic ? 0. : ref.at(k).com.x() - row.com.x();
+      row.body.x() += dx;
+      row.com.x() += dx;
+      rows.push_back(row);
+    }
     int flight = std::min(ref.transition(end + phase[i].offset, 0, true),
                           ref.transition(end + phase[i].offset, 1, true)) -
                  end - phase[i].offset;
-    job = std::async(std::launch::async, [rows = std::move(rows), i, robot,
-                                          flight, prev]() mutable {
-      auto start = std::chrono::steady_clock::now();
-      auto result = optimize(std::move(rows), i, robot, flight, prev);
-      result.us = std::chrono::duration<double, std::micro>(
-                      std::chrono::steady_clock::now() - start)
-                      .count();
+    auto td = sample(end + flight, i);
+    Point touchdown{td.com, td.v};
+    job = std::async(std::launch::async, [rows = std::move(rows),
+                                          prior = std::move(prior), i, robot,
+                                          flight, touchdown, start, prediction,
+                                          config = settings]() mutable {
+      auto result =
+          optimize(std::move(rows), i, robot, flight, touchdown, prior, config);
+      result.prediction = prediction;
+      result.us = micros(start);
       return result;
     });
   }
@@ -200,10 +316,35 @@ class Planner : public rclcpp::Node {
   }
 
 public:
+  ~Planner() { report(); }
   Planner()
       : Node("motion_planner"),
-        ref(declare_parameter<std::string>("reference", "")),
-        enabled(declare_parameter("mpc", false)) {
+        ref(declare_parameter<std::string>("reference", "")), enabled(false) {
+    auto mode = declare_parameter<std::string>("mpc_mode", "off");
+    if (mode != "off" && mode != "tracking" && mode != "periodic")
+      throw std::invalid_argument("invalid mpc_mode");
+    enabled = mode != "off";
+    settings.periodic = mode == "periodic";
+    RCLCPP_INFO(get_logger(), "MPC mode %s", mode.c_str());
+    if (enabled)
+      prepare(ref);
+    phaseWindow = std::max<long>(0, declare_parameter("phase_window", 0));
+    settings.angle = declare_parameter("trust_angle", .35);
+    settings.force = declare_parameter("trust_force", 75.);
+    auto weight = [this](const char *name, double value) {
+      double w = declare_parameter(name, value);
+      if (!std::isfinite(w) || w < 0)
+        throw std::invalid_argument(name);
+      return w;
+    };
+    settings.weight = weight("position_weight", settings.periodic ? 8e7 : 3e5);
+    settings.wz = weight("height_weight", 3e5);
+    settings.fx = weight("fx_weight", 1.);
+    settings.fz = weight("fz_weight", 1.);
+    settings.ix = weight("impulse_weight", 100.);
+    settings.vz = weight("td_vz_weight", 20000.);
+    settings.height = weight("td_z_weight", 2e6);
+    settings.iterations = declare_parameter("iterations", 100);
     period = std::max(
         1, int(std::round(
                500. / std::clamp(declare_parameter("mpc_hz", 50.), 1., 500.))));
@@ -219,6 +360,38 @@ public:
           if (t <= last)
             return;
           last = t;
+          auto actual = measure(msg->data);
+          auto target = ref.at(t);
+          if (t >= int(ref.start.size()) && t > 0) {
+            auto prev = ref.at(t - 1);
+            for (int i = 0; i < 2; i++)
+              if (target.leg[i].contact && !prev.leg[i].contact) {
+                tdError += V(actual.com.p.y() - target.com.y(),
+                             actual.com.v.y() - target.v.y())
+                               .cwiseAbs2();
+                if (landings.size() < 512)
+                  landings.push_back({t, actual.com.p.y() - target.com.y(),
+                                      actual.com.v.y() - target.v.y(),
+                                      actual.com.v.x() - target.v.x()});
+                tdCount++;
+              }
+          }
+          squaredError += (actual.com.p - target.com).cwiseAbs2();
+          V force = V::Zero(), grf = V::Zero();
+          bool mismatchNow = false;
+          for (int i = 0; i < 2; i++) {
+            force += planned(t, i).force;
+            grf += V(msg->data[28 + 3 * i], msg->data[29 + 3 * i]);
+            mismatchNow |= bool(msg->data[27 + 3 * i]) != target.leg[i].contact;
+          }
+          forceError += (force - grf).cwiseAbs2();
+          mismatch += mismatchNow;
+          samples++;
+          if (t < 250 && t % 10 == 0)
+            RCLCPP_DEBUG(
+                get_logger(),
+                "step %d height %.3f desired %.3f Fz %.2f measured %.2f", t,
+                actual.com.p.y(), target.com.y(), force.y(), grf.y());
           if (enabled)
             update(t, msg->data);
           else if (t % 500 == 0) {

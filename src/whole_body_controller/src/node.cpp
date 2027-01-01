@@ -6,6 +6,7 @@ using Msg = std_msgs::msg::Float64MultiArray;
 using Imu = sensor_msgs::msg::Imu;
 class Controller : public rclcpp::Node {
   std::string mode;
+  double posture_weight;
   rclcpp::Publisher<Msg>::SharedPtr pub;
   rclcpp::Subscription<Msg>::SharedPtr plans, states;
   rclcpp::Subscription<Imu>::SharedPtr imu;
@@ -40,6 +41,7 @@ class Controller : public rclcpp::Node {
     if (offset < 1 || offset + 29 > long(p.size()))
       return;
     Reference ref;
+    ref.posture_weight = posture_weight;
     for (auto field : {&ref.tau, &ref.q, &ref.v, &ref.foot, &ref.vel, &ref.acc,
                        &ref.force}) {
       *field = Eigen::Map<const Torque>(p.data() + offset);
@@ -91,6 +93,7 @@ class Controller : public rclcpp::Node {
 public:
   ~Controller() { stats(); }
   Controller() : Node("whole_body_controller") {
+    posture_weight = declare_parameter("posture_weight", 0.0);
     mode = declare_parameter<std::string>("mode", "direct");
     if (mode != "direct" && mode != "position_pd" && mode != "qp")
       throw std::invalid_argument("unknown mode");

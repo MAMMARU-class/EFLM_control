@@ -12,9 +12,24 @@
 
 # ROS2 追従制御
 
+- src/reference のZIP名で目標モーションを選択する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic motion:=SLIP_base_traj
+  ```
+
 - 立脚MPCと遊脚再計画を有効にしてQP制御を起動する。
   ```bash
-  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=true
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=tracking
+  ```
+
+- 次回着地の周期復帰コストを使用してQP制御を起動する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic
+  ```
+
+- MPCを無効にしてQP制御を起動する。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=off
   ```
 
 - 追従制御再生(複数モード)

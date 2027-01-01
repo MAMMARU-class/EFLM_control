@@ -22,6 +22,40 @@ using Clock = rosgraph_msgs::msg::Clock;
 using Names = std::vector<std::string>;
 using Values = std::vector<double>;
 
+namespace {
+struct CameraInput {
+  const mjModel *model;
+  mjvCamera *camera;
+  mjvScene *scene;
+  int button = -1, x = 0, y = 0;
+};
+thread_local CameraInput *cameraInput = nullptr;
+void cameraButton(int button, int state, int x, int y) {
+  auto &input = *cameraInput;
+  input.button = state == GLUT_DOWN ? button : -1;
+  input.x = x;
+  input.y = y;
+}
+void cameraMotion(int x, int y) {
+  auto &input = *cameraInput;
+  if (input.button < 0) return;
+  int height = std::max(1, glutGet(GLUT_WINDOW_HEIGHT));
+  bool shift = glutGetModifiers() & GLUT_ACTIVE_SHIFT;
+  int action = input.button == GLUT_LEFT_BUTTON
+      ? (shift ? mjMOUSE_ROTATE_H : mjMOUSE_ROTATE_V)
+      : mjMOUSE_ZOOM;
+  mjv_moveCamera(input.model, action, double(x-input.x)/height,
+                 double(y-input.y)/height, input.camera);
+  input.x = x;
+  input.y = y;
+}
+void cameraWheel(int, int direction, int, int) {
+  auto &input = *cameraInput;
+  mjv_moveCamera(input.model, mjMOUSE_ZOOM, 0, -.08*direction,
+                 input.camera);
+}
+} // namespace
+
 void Viewer::draw(const mjModel *m, int hz) {
   int argc = 1;
   char name[] = "EFLM";
@@ -46,6 +80,11 @@ void Viewer::draw(const mjModel *m, int hz) {
   mjrContext ctx;
   mjr_defaultContext(&ctx);
   mjr_makeContext(m, &ctx, mjFONTSCALE_100);
+  CameraInput input{m, &cam, &sc};
+  cameraInput = &input;
+  glutMouseFunc(cameraButton);
+  glutMotionFunc(cameraMotion);
+  glutMouseWheelFunc(cameraWheel);
   while (running) {
     auto start = steady_clock::now();
     glutMainLoopEvent();
@@ -66,6 +105,7 @@ void Viewer::draw(const mjModel *m, int hz) {
   if (glutGetWindow())
     mjr_freeContext(&ctx);
   glutExit();
+  cameraInput = nullptr;
   mjv_freeScene(&sc);
   mj_deleteData(d);
 }
@@ -158,6 +198,10 @@ int main(int argc, char **argv) {
   const double ki = param("pitch_ki", 3000.0);
   const double kd = param("pitch_kd", 6.0);
   const bool replay = param("reference_sync", false);
+  // Optional 20 ms vertical force pulse for repeatable recovery tests.
+  const double pulse = param("test_force_z", 0.0);
+  const int64_t pulse_start = std::llround(param("test_force_time", 6.89) * hz);
+  const int vertical_v = m->jnt_dofadr[id(mjOBJ_JOINT, "vertical")];
   const int samples = param("reference_samples", 0);
   if (replay) {
     auto q = config("reference_q"), v = config("reference_v");
@@ -373,6 +417,9 @@ int main(int argc, char **argv) {
     }
     if (render.joinable() && due(fps))
       viewer.snapshot(m, d);
+    if (replay && pulse != 0.)
+      d->qfrc_applied[vertical_v] =
+          step >= pulse_start && step < pulse_start + hz / 50 ? pulse : 0.;
     mj_step(m, d);
     std::this_thread::sleep_until(
         start + nanoseconds((int64_t)((step + 1) * 1e9 / hz / factor)));

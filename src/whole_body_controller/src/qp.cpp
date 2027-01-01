@@ -87,6 +87,18 @@ Torque qp(const State &q, const State &v, const bool *contact,
     f.noalias() += weight * A.transpose() * target;
   };
   task(acc.row(2), VectorXd::Constant(1, -bias[2]), .2);
+  // Stabilize the joint configuration during support and landing transitions.
+  if (r.posture_weight > 0) {
+    constexpr double kp = 6000;
+    const double kd = 1.6 * std::sqrt(kp);
+    for (int i = 0; i < 2; ++i) {
+      const int k = 3 + 3 * i;
+      V desired = kp * (r.q.segment<2>(2 * i) - q.segment<2>(k)) +
+                  kd * (r.v.segment<2>(2 * i) - v.segment<2>(k));
+      task(acc.middleRows(k, 2), desired - bias.segment<2>(k),
+           r.posture_weight);
+    }
+  }
   MatrixXd C(16, 8);
   VectorXd d(16);
   int count = 0;

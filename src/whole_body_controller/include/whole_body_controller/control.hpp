@@ -5,6 +5,7 @@ using Torque = Eigen::Vector4d;
 struct Reference {
   Torque tau, q, v, foot, vel, acc, force;
   int next;
+  double posture_weight = 0;
 };
 struct WarmStart {
   Eigen::Matrix<double, 8, 1> solution = Eigen::Matrix<double, 8, 1>::Zero();

@@ -5,6 +5,7 @@
 using Bytes = std::vector<unsigned char>;
 struct Archive {
   zip_t *z;
+  std::string prefix;
   explicit Archive(zip_t *file) : z(file) {
     if (!z)
       throw std::runtime_error("invalid trajectory archive");
@@ -27,7 +28,7 @@ struct Npz {
   Bytes bytes;
   Archive archive;
   Npz(Archive &z, std::string name)
-      : bytes(z.read("SLIP_base_traj/" + name + ".npz")),
+      : bytes(z.read(z.prefix + name + ".npz")),
         archive(zip_open_from_source(
             zip_source_buffer_create(bytes.data(), bytes.size(), 0, nullptr),
             ZIP_RDONLY, nullptr)) {}
@@ -49,6 +50,21 @@ struct Npz {
 };
 Reference::Reference(std::string path) {
   Archive zip(zip_open(path.c_str(), ZIP_RDONLY, nullptr));
+  const std::string marker = "startup/common.npz";
+  int matches = 0;
+  for (zip_int64_t i = 0; i < zip_get_num_entries(zip.z, 0); ++i) {
+    const char *entry = zip_get_name(zip.z, i, 0);
+    if (!entry) throw std::runtime_error("invalid ZIP entry");
+    std::string name(entry);
+    auto pos = name.rfind(marker);
+    if (pos != std::string::npos && pos + marker.size() == name.size() &&
+        (pos == 0 || name[pos - 1] == '/')) {
+      zip.prefix = name.substr(0, pos);
+      ++matches;
+    }
+  }
+  if (matches != 1)
+    throw std::runtime_error("expected one startup/common.npz in " + path);
   for (std::string segment : {"startup/", "steady/"}) {
     Npz common(zip, segment + "common");
     auto times = common.get("Timing/time");
@@ -92,7 +108,8 @@ Reference::Reference(std::string path) {
           auto pair = [&](auto &a, int n = 2) {
             return V(a.at(n * j), a.at(n * j + 1));
           };
-          rows[k].leg[i] = {pair(tau),
+          rows[k].leg[i] = {Eigen::Matrix<double, 5, 5>::Zero(),
+                            pair(tau),
                             pair(q, 3),
                             pair(v, 3),
                             pair(p),

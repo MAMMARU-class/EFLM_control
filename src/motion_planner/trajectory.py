@@ -6,8 +6,13 @@ import numpy as np
 def read_plan(path, cycles):
     parts = []
     with ZipFile(path) as archive:
+        marker = 'startup/common.npz'
+        roots = [n[:-len(marker)] for n in archive.namelist()
+                 if n == marker or n.endswith('/' + marker)]
+        if len(roots) != 1:
+            raise ValueError(f'Expected one {marker} in {path}')
         def load(name):
-            with np.load(BytesIO(archive.read('SLIP_base_traj/'+name+'.npz'))) as f:
+            with np.load(BytesIO(archive.read(roots[0]+name+'.npz'))) as f:
                 return dict(f)
         for segment in ('startup', 'steady'):
             c = load(segment+'/common')
