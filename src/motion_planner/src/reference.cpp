@@ -85,6 +85,7 @@ Reference::Reference(std::string path) {
     load("CoM/position", &Sample::com);
     load("CoM/velocity", &Sample::v);
     load("Body/position", &Sample::body);
+    load("Body/velocity", &Sample::bodyVelocity);
     for (int i = 0; i < 2; i++) {
       std::vector<bool> seen(rows.size());
       for (bool stance : {false, true}) {

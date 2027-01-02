@@ -14,7 +14,7 @@ struct Leg {
   bool contact;
 };
 struct Sample {
-  V com, v, body;
+  V com, v, body, bodyVelocity;
   Leg leg[2];
 };
 using Plan = std::vector<Sample>;
@@ -43,6 +43,7 @@ inline double micros(Clock::time_point start) {
 struct Settings {
   double angle = .35, force = 75, weight = 3e5;
   int iterations = 100;
+  double vx = 40000, recovery = 40000;
   bool periodic = false;
   double wz = 3e5, fx = 1, fz = 1, ix = 100, vz = 20000, height = 2e6;
 };

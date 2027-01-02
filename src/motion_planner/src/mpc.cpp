@@ -264,6 +264,11 @@ Result optimize(Plan ref, int side, Robot state, int flight, Point touchdown,
     // drift.
     Row iz = T * last.I.row(1) / mass;
     qp.scalarCost(T * last.I.row(0), ix, settings.ix);
+    // Correct the stance-relative speed deficit in addition to the nominal
+    // remaining impulse. A soft cost allows saturation and short horizons.
+    const double vref = ref.front().v.x() - ref.front().leg[side].vel.x();
+    qp.scalarCost(T / mass * last.I.row(0),
+                  ix / mass + vref - state.com.v.x(), settings.recovery);
     qp.scalarCost(iz, touchdown.v.y() - state.com.v.y() + 9.81 * duration,
                   settings.vz);
     qp.scalarCost(T * T / mass * last.P.row(1) + air * iz,
@@ -305,6 +310,8 @@ Result optimize(Plan ref, int side, Robot state, int flight, Point touchdown,
     V p = state.com.p + t * state.com.v - V(0, 4.905 * t * t);
     Map2 P = T * T / mass * b.P;
     if (settings.periodic) {
+      qp.scalarCost(T / mass * b.I.row(0),
+                    r.v.x() - l.vel.x() - state.com.v.x(), w * settings.vx);
       qp.scalarCost(P.row(0),
                     (r.com.x() - l.foot.x()) - (p.x() - state.feet[side].p.x()),
                     w * settings.weight);

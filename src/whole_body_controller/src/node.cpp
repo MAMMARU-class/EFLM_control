@@ -1,17 +1,13 @@
 #include "whole_body_controller/tracking_modes.hpp"
 #include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/imu.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 using Msg = std_msgs::msg::Float64MultiArray;
-using Imu = sensor_msgs::msg::Imu;
 class Controller : public rclcpp::Node {
   std::string mode;
   double posture_weight;
   rclcpp::Publisher<Msg>::SharedPtr pub;
   rclcpp::Subscription<Msg>::SharedPtr plans, states;
-  rclcpp::Subscription<Imu>::SharedPtr imu;
   Msg::SharedPtr plan, state;
-  Imu::SharedPtr measurement;
   Msg output;
   WarmStart warm_start;
   long last = 0;
@@ -53,16 +49,6 @@ class Controller : public rclcpp::Node {
       int k = i + (i >= 6 ? 2 : 0);
       q[i] = x[1 + k];
       v[i] = x[14 + k];
-    }
-    if (measurement) {
-      auto &a = measurement->orientation;
-      double time = measurement->header.stamp.sec +
-                    1e-9 * measurement->header.stamp.nanosec;
-      if (std::abs(time - x[0]) < .003) {
-        q[2] =
-            atan2(2 * (a.w * a.y + a.x * a.z), 1 - 2 * (a.y * a.y + a.z * a.z));
-        v[2] = measurement->angular_velocity.y;
-      }
     }
     bool contact[] = {x[27] != 0, x[30] != 0};
     Torque tau = ref.tau;
@@ -108,14 +94,11 @@ public:
               std::stol(state->layout.dim.front().label) > last)
             update();
         });
-    states = create_subscription<Msg>("ground_truth/control_state", 1,
+    states = create_subscription<Msg>("control_state", 1,
                                       [this](Msg::SharedPtr m) {
                                         state = m;
                                         update();
                                       });
-    imu =
-        create_subscription<Imu>("imu/data", rclcpp::SensorDataQoS(),
-                                 [this](Imu::SharedPtr m) { measurement = m; });
   }
 };
 int main(int argc, char **argv) {

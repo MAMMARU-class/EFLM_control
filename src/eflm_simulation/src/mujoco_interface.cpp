@@ -198,7 +198,9 @@ int main(int argc, char **argv) {
   const double ki = param("pitch_ki", 3000.0);
   const double kd = param("pitch_kd", 6.0);
   const bool replay = param("reference_sync", false);
-  // Optional 20 ms vertical force pulse for repeatable recovery tests.
+  // Optional 20 ms force pulse for repeatable recovery tests.
+  const double pulse_x = param("test_force_x", 0.0);
+  const int forward_v = m->jnt_dofadr[id(mjOBJ_JOINT, "forward")];
   const double pulse = param("test_force_z", 0.0);
   const int64_t pulse_start = std::llround(param("test_force_time", 6.89) * hz);
   const int vertical_v = m->jnt_dofadr[id(mjOBJ_JOINT, "vertical")];
@@ -211,6 +213,8 @@ int main(int argc, char **argv) {
     std::copy(q.begin(), q.end(), d->qpos);
     std::copy(v.begin(), v.end(), d->qvel);
   }
+  auto sensors = n->create_publisher<Command>("estimator/sensors", 1);
+  double sums[6]{};
   auto truth =
       replay ? n->create_publisher<Command>("ground_truth/control_state", 1)
              : nullptr;
@@ -355,11 +359,24 @@ int main(int argc, char **argv) {
             x.push_back(fz);
           }
           x.push_back(d->qfrc_applied[pitch_v]);
+          Command frame;
+          frame.layout = state.layout;
+          auto R = d->site_xmat + 9*site;
+          frame.data = {d->time, atan2(R[2],R[0]), gyro[1], sums[0], sums[1]};
+          for(int leg=0;leg<2;leg++){
+            int k=3+5*leg;
+            for(int l=0;l<3;l++) frame.data.push_back(d->qpos[k+l]);
+            for(int l=0;l<3;l++) frame.data.push_back(d->qvel[k+l]);
+            for(int l=0;l<2;l++) frame.data.push_back(sums[2+2*leg+l]);
+          }
+          frame.layout.dim[0].size=frame.layout.dim[0].stride=frame.data.size();
+          std::fill_n(sums,6,0.);
           received = false;
           auto retry = steady_clock::now();
           while (rclcpp::ok() && !received) {
             if (steady_clock::now() >= retry) {
               truth->publish(state);
+              sensors->publish(frame);
               retry = steady_clock::now() + milliseconds(100);
             }
             rclcpp::spin_some(n);
@@ -417,10 +434,19 @@ int main(int argc, char **argv) {
     }
     if (render.joinable() && due(fps))
       viewer.snapshot(m, d);
+    if (replay && pulse_x != 0.)
+      d->qfrc_applied[forward_v] =
+          step >= pulse_start && step < pulse_start + hz / 50 ? pulse_x : 0.;
     if (replay && pulse != 0.)
       d->qfrc_applied[vertical_v] =
           step >= pulse_start && step < pulse_start + hz / 50 ? pulse : 0.;
     mj_step(m, d);
+    if(replay){
+      const auto R=d->site_xmat+9*site;
+      sums[0]+=.25*(R[0]*acc[0]+R[2]*acc[2]);
+      sums[1]+=.25*(R[6]*acc[0]+R[8]*acc[2]);
+      for(int l=0;l<4;l++) sums[l+2]+=.25*d->actuator_force[a[l]];
+    }
     std::this_thread::sleep_until(
         start + nanoseconds((int64_t)((step + 1) * 1e9 / hz / factor)));
   }

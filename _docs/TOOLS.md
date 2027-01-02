@@ -12,6 +12,16 @@
 
 # ROS2 追従制御
 
+- 推定器を使う（既定）。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic state_source:=estimated
+  ```
+
+- MuJoCoの真値を制御に使う。
+  ```bash
+  ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic state_source:=truth
+  ```
+
 - src/reference のZIP名で目標モーションを選択する。
   ```bash
   ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic motion:=SLIP_base_traj

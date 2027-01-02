@@ -23,7 +23,7 @@ motion_planner は始動区間を一度再生し、定常周期を繰り返す�
 motion_plan は Float64MultiArray。先頭は開始サンプル番号、以降は各時刻29値。トルク、関節角、角速度、足先位置・速度・加速度、床反力を各4値（左→右、股→膝またはx→z）、最後に次の着地脚（左0、右1）を格納する。
 whole_body_controller は実接触を左右独立に判定する。
 
-検証時は ground_truth/control_state に時刻、qpos 13値、qvel 13値、
+制御入力は control_state（既定は state_estimator、state_source:=truth で ground_truth/control_state に切替）。足先の水平位置・速度・加速度は胴体並進基準、鉛直成分は床基準。両MPCで水平重心運動は立脚足基準。検証時は ground_truth/control_state に時刻、qpos 13値、qvel 13値、
 左右各脚の接触・Fx・Fz、胴体支持トルクを送る。配列次元のlabelを通番に使い、
 同じ通番の motor_commands を受けて4回積分する。指令待ち中はシミュレーション時刻を止める。
 QPは4関節のトルクと左右の床反力を求める。接触加速度、摩擦、TN特性を制約とする。解けない周期にはTN制限した参照指令を使う。
@@ -64,11 +64,13 @@ ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic cycles:=15 v
 ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic cycles:=15 viewer:=false test_force_time:=6.89 test_force_z:=-20
 ```
 
-`periodic` では水平位置を立脚点基準で評価する。水平・鉛直の力積等式を外し、同一立脚中の初期床反力の等式を維持する。予定離地から次回着地までを放物運動として、残りの参照水平力積、着地時の参照鉛直速度・高さとの誤差を罰する。終端項は残り時間で割らない。水平速度の終端目標は設けないため、世界座標での水平位置にはずれが蓄積しうる。
+`periodic` では水平位置を立脚点基準で評価する。水平・鉛直の力積等式を外し、同一立脚中の初期床反力の等式を維持する。予定離地から次回着地までを放物運動として、残りの参照水平力積、着地時の参照鉛直速度・高さとの誤差を罰する。終端項は残り時間で割らない。水平速度は立脚足基準で評価する。世界座標での水平位置にはずれが蓄積しうる。
 
 | launch 引数 | 周期復帰時の重み | 対象（SI単位） |
 |---|---:|---|
-| position_weight | 80000000 | 相対水平位置 |
+| position_weight | 20000000 | 相対水平位置 |
+| velocity_weight | 40000 | 立脚中の相対水平速度 |
+| recovery_weight | 40000 | 残り水平力積による速度回復 |
 | height_weight | 300000 | 重心高さ |
 | fx_weight / fz_weight | 1 / 1 | 水平・鉛直床反力 |
 | impulse_weight | 100 | 残り水平力積 |
@@ -79,6 +81,17 @@ ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic cycles:=15 v
 
 ### 重みの調整と評価方法
 
-同一コスト1に相当する誤差は、床反力1 N、水平力積0.1 N s、着地鉛直速度約0.0071 m/s、着地高さ約0.71 mm。水平位置は立脚点基準に切り替えると始動時に加速不足が見られたため、既存参照を使ったMuJoCoでの比較から重みを引き上げた。これらは物理的な許容限界を示す値ではない。
+同一コスト1に相当する誤差は、床反力1 N、水平力積0.1 N s、着地鉛直速度約0.0071 m/s、着地高さ約0.71 mm。水平位置の重みは従来の1/4に下げた。これらは物理的な許容限界を示す値ではない。
 
-終端項の寄与は `mpc:=periodic impulse_weight:=0 td_vz_weight:=0 td_z_weight:=0` と比較する。この条件では力積等式も無効のままとなる。外力試験では付属参照のサンプル3442で着地予定、3445から20 msの外力を加え、3549、3653、3760、3864の4回の着地予定時刻を比較する。
+終端項の寄与は `mpc:=periodic impulse_weight:=0 recovery_weight:=0 td_vz_weight:=0 td_z_weight:=0` と比較する。この条件では力積等式も無効のままとなる。外力試験では付属参照のサンプル3442で着地予定、3445から20 msの外力を加え、3549、3653、3760、3864の4回の着地予定時刻を比較する。
+
+
+### 相対水平速度の回復
+
+立脚足から見た重心速度を v とする。各再計画で遅延補償後の参照との差 e = v_ref − v を求め、残り水平力積 I に対して recovery_weight × ((I − I_ref)/m − e)² を加える。立脚中の各時刻でも相対速度の二乗誤差を評価する。参照力積を維持する項と併用し、摩擦・機構・モータ制約内で調整する。遊脚中に水平速度を積分せず、次の立脚で新たに観測する。滑り速度の変化と胴体速度の変化は区別できない。
+
+付属参照の空中期に20 msだけ減速外力を加える例。終了時の TD error の vx はシミュレーション評価用の世界座標速度誤差。従来条件は position_weight:=80000000 velocity_weight:=0 recovery_weight:=0 を追加する。
+
+```bash
+ros2 launch ./launch/tracking_ctrl.launch.py mode:=qp mpc:=periodic cycles:=9 test_force_time:=6.80 test_force_x:=-25
+```

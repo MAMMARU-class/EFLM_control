@@ -122,7 +122,8 @@ class Planner : public rclcpp::Node {
   Plan active;
   std::future<Result> job;
   rclcpp::Publisher<Msg>::SharedPtr pub;
-  rclcpp::Subscription<Msg>::SharedPtr sub;
+  rclcpp::Subscription<Msg>::SharedPtr sub, evaluation;
+  int evaluated = -1;
   Sample sample(int t, int i) {
     auto &s = phase[i];
     auto r = ref.at(t + s.offset);
@@ -130,6 +131,18 @@ class Planner : public rclcpp::Node {
     r.com.x() += s.shift;
     r.leg[i].foot.x() += s.shift;
     return r;
+  }
+  // Horizontal swing coordinates follow the translating base, not its pitch.
+  Leg relative(int t, int i, Leg leg) {
+    int k = t + phase[i].offset;
+    auto r = sample(t, i);
+    leg.foot.x() -= r.body.x();
+    leg.vel.x() -= r.bodyVelocity.x();
+    int first = std::max(0, k - 1);
+    leg.acc.x() -=
+        (ref.at(k + 1).bodyVelocity.x() - ref.at(first).bodyVelocity.x()) /
+        ((k + 1 - first) * dt);
+    return leg;
   }
   void event(int t, int i, bool contact, const Robot &robot) {
     auto &s = phase[i];
@@ -179,15 +192,18 @@ class Planner : public rclcpp::Node {
       if (s.landing - t < 10)
         return;
       auto target = sample(s.landing, i).leg[i];
-      s.swing.reset(t, s.landing, robot.feet[i], sample(t, i).leg[i], target);
+      s.swing.reset(t, s.landing, robot.feet[i],
+                    relative(t, i, sample(t, i).leg[i]), target);
     }
   }
   Leg planned(int t, int i) {
     auto leg = sample(t, i).leg[i];
     if (!enabled)
-      return leg;
+      return relative(t, i, leg);
     if (!phase[i].down) {
+      leg = relative(t, i, leg);
       phase[i].swing.apply(t, leg);
+      return leg;
     } else if (t >= phase[i].off)
       leg.force.setZero();
     else if (t >= validFrom && t - validFrom < int(active.size()))
@@ -197,10 +213,16 @@ class Planner : public rclcpp::Node {
       leg.force.x() =
           std::clamp(leg.force.x(), -.4 * leg.force.y(), .4 * leg.force.y());
     }
-    return leg;
+    return relative(t, i, leg);
   }
   void update(int t, const std::vector<double> &x) {
     auto robot = measure(x);
+    for (auto &foot : robot.feet) {
+      foot.p.x() -= x[1];
+      foot.v.x() -= x[14];
+    }
+    robot.com.p.x() -= x[1];
+    robot.com.v.x() -= x[14];
     for (int i = 0; i < 2; i++)
       event(t, i, x[27 + 3 * i] != 0, robot);
     if (job.valid() && t >= apply &&
@@ -253,6 +275,9 @@ class Planner : public rclcpp::Node {
     jobEpoch = epoch;
     lastSolve = t;
     auto start = Clock::now();
+    robot.com.p.x() -= robot.feet[i].p.x();
+    robot.com.v.x() -= robot.feet[i].v.x();
+    robot.feet[i].p.x() = 0;
     anchor = robot.feet[i].p;
     V prev;
     for (int k = t; k < apply; k++) {
@@ -270,11 +295,10 @@ class Planner : public rclcpp::Node {
     rows.reserve(end - apply + 1);
     for (int k = apply; k <= end; k++) {
       auto row = sample(k, i);
-      // Preserve hip-to-CoM offset, track world x even after touchdown
-      // alignment.
-      double dx = settings.periodic ? 0. : ref.at(k).com.x() - row.com.x();
-      row.body.x() += dx;
-      row.com.x() += dx;
+      const double origin = row.leg[i].foot.x();
+      row.body.x() -= origin;
+      row.com.x() -= origin;
+      row.leg[i].foot.x() = 0;
       rows.push_back(row);
     }
     int flight = std::min(ref.transition(end + phase[i].offset, 0, true),
@@ -282,6 +306,7 @@ class Planner : public rclcpp::Node {
                  end - phase[i].offset;
     auto td = sample(end + flight, i);
     Point touchdown{td.com, td.v};
+    touchdown.v.x() -= td.leg[1 - i].vel.x();
     job = std::async(std::launch::async, [rows = std::move(rows),
                                           prior = std::move(prior), i, robot,
                                           flight, touchdown, start, prediction,
@@ -337,10 +362,12 @@ public:
         throw std::invalid_argument(name);
       return w;
     };
-    settings.weight = weight("position_weight", settings.periodic ? 8e7 : 3e5);
+    settings.weight = weight("position_weight", settings.periodic ? 2e7 : 3e5);
     settings.wz = weight("height_weight", 3e5);
     settings.fx = weight("fx_weight", 1.);
     settings.fz = weight("fz_weight", 1.);
+    settings.vx = weight("velocity_weight", 40000.);
+    settings.recovery = weight("recovery_weight", 40000.);
     settings.ix = weight("impulse_weight", 100.);
     settings.vz = weight("td_vz_weight", 20000.);
     settings.height = weight("td_z_weight", 2e6);
@@ -352,46 +379,58 @@ public:
     limit = std::max<long>(1, declare_parameter("failure_limit", 50));
     pub =
         create_publisher<Msg>("motion_plan", rclcpp::QoS(1).transient_local());
+    // Evaluation only. Never pass simulation measurements into update().
+    if (declare_parameter("simulation_metrics", false))
+      evaluation = create_subscription<Msg>(
+          "ground_truth/control_state", 1, [this](Msg::SharedPtr msg) {
+            if (msg->data.size() != 34)
+              return;
+            int t = std::lround(msg->data[0] * 500);
+            if (t <= evaluated)
+              return;
+            evaluated = t;
+            auto actual = measure(msg->data);
+            auto target = ref.at(t);
+            if (t >= int(ref.start.size()) && t > 0) {
+              auto prev = ref.at(t - 1);
+              for (int i = 0; i < 2; i++)
+                if (target.leg[i].contact && !prev.leg[i].contact) {
+                  tdError += V(actual.com.p.y() - target.com.y(),
+                               actual.com.v.y() - target.v.y())
+                                 .cwiseAbs2();
+                  if (landings.size() < 512)
+                    landings.push_back({t, actual.com.p.y() - target.com.y(),
+                                        actual.com.v.y() - target.v.y(),
+                                        actual.com.v.x() - target.v.x()});
+                  tdCount++;
+                }
+            }
+            squaredError += (actual.com.p - target.com).cwiseAbs2();
+            V force = V::Zero(), grf = V::Zero();
+            bool mismatchNow = false;
+            for (int i = 0; i < 2; i++) {
+              force += planned(t, i).force;
+              grf += V(msg->data[28 + 3 * i], msg->data[29 + 3 * i]);
+              mismatchNow |=
+                  bool(msg->data[27 + 3 * i]) != target.leg[i].contact;
+            }
+            forceError += (force - grf).cwiseAbs2();
+            mismatch += mismatchNow;
+            samples++;
+            if (t < 250 && t % 10 == 0)
+              RCLCPP_DEBUG(
+                  get_logger(),
+                  "step %d height %.3f desired %.3f Fz %.2f measured %.2f", t,
+                  actual.com.p.y(), target.com.y(), force.y(), grf.y());
+          });
     sub = create_subscription<Msg>(
-        "ground_truth/control_state", 1, [this](Msg::SharedPtr msg) {
+        "control_state", 1, [this](Msg::SharedPtr msg) {
           if (msg->data.size() != 34)
             return;
           int t = std::lround(msg->data[0] * 500);
           if (t <= last)
             return;
           last = t;
-          auto actual = measure(msg->data);
-          auto target = ref.at(t);
-          if (t >= int(ref.start.size()) && t > 0) {
-            auto prev = ref.at(t - 1);
-            for (int i = 0; i < 2; i++)
-              if (target.leg[i].contact && !prev.leg[i].contact) {
-                tdError += V(actual.com.p.y() - target.com.y(),
-                             actual.com.v.y() - target.v.y())
-                               .cwiseAbs2();
-                if (landings.size() < 512)
-                  landings.push_back({t, actual.com.p.y() - target.com.y(),
-                                      actual.com.v.y() - target.v.y(),
-                                      actual.com.v.x() - target.v.x()});
-                tdCount++;
-              }
-          }
-          squaredError += (actual.com.p - target.com).cwiseAbs2();
-          V force = V::Zero(), grf = V::Zero();
-          bool mismatchNow = false;
-          for (int i = 0; i < 2; i++) {
-            force += planned(t, i).force;
-            grf += V(msg->data[28 + 3 * i], msg->data[29 + 3 * i]);
-            mismatchNow |= bool(msg->data[27 + 3 * i]) != target.leg[i].contact;
-          }
-          forceError += (force - grf).cwiseAbs2();
-          mismatch += mismatchNow;
-          samples++;
-          if (t < 250 && t % 10 == 0)
-            RCLCPP_DEBUG(
-                get_logger(),
-                "step %d height %.3f desired %.3f Fz %.2f measured %.2f", t,
-                actual.com.p.y(), target.com.y(), force.y(), grf.y());
           if (enabled)
             update(t, msg->data);
           else if (t % 500 == 0) {

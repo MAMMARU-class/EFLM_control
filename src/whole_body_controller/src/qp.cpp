@@ -114,6 +114,9 @@ Torque qp(const State &q, const State &v, const bool *contact,
     } else {
       C.middleRows(count, 2) = F;
       d.segment<2>(count).setZero();
+      p.p.x() -= q[0];
+      p.jac(0, 0) -= 1.;
+      drift = p.jac * bias + p.bias;
       V target = r.acc.segment<2>(k) + 900 * (r.foot.segment<2>(k) - p.p) +
                  50 * (r.vel.segment<2>(k) - p.jac * v);
       task(p.jac * acc, target - drift,
